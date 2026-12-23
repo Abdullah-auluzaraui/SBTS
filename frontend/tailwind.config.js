@@ -8,6 +8,7 @@ export default {
         extend: {
             fontFamily: {
                 sans: ['"El Messiri"', 'sans-serif'],
+                ui: ['"Readex Pro"', 'sans-serif'],
             },
             colors: {
                 primary: {

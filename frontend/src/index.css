@@ -19,3 +19,8 @@
     text-align: right;
     font-family: inherit;
 }
+
+/* Muted base map so the route and the bus carry the colour */
+.quiet-map .leaflet-tile-pane {
+    filter: grayscale(1) contrast(0.7) brightness(1.18);
+}

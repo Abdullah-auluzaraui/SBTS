@@ -1,10 +1,11 @@
 import React, { useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { useTranslation } from 'react-i18next';
 import ProtectedRoute from './components/ProtectedRoute';
 
 // Pages
+import Landing from './pages/Landing';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Onboarding from './pages/Onboarding';
@@ -26,6 +27,7 @@ import DemoRoleSwitcher from './components/DemoRoleSwitcher';
 function App(): React.JSX.Element {
   useAuth(); // ensures AuthContext is initialized (interceptors registered in context)
   const { i18n } = useTranslation();
+  const { pathname } = useLocation();
 
   useEffect(() => {
     const isAr = i18n.language?.startsWith('ar');
@@ -39,10 +41,10 @@ function App(): React.JSX.Element {
 
   return (
     <>
-      {isDemoMode && <DemoRoleSwitcher />}
+      {isDemoMode && pathname !== '/' && <DemoRoleSwitcher />}
       <Routes>
         {/* Public routes */}
-        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/" element={isDemoMode ? <Landing /> : <Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/onboarding" element={<Onboarding />} />

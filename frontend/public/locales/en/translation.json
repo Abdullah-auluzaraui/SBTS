@@ -1,4 +1,23 @@
 {
+  "landing": {
+    "title": "Follow the school bus, live",
+    "subtitle": "School transport that connects the school, the driver and the parent.",
+    "enterAs": "Enter as",
+    "signIn": "Sign in",
+    "source": "Code on GitHub",
+    "waking": "The server is starting. This can take half a minute.",
+    "failed": "Could not sign in. Check your connection and try again.",
+    "play": "Play motion",
+    "pause": "Pause motion",
+    "mapLabel": "Illustrative map of a bus picking up students, then reaching the school",
+    "toHome": "Reaches home in",
+    "toSchool": "Reaches school in",
+    "minutes": "{{count}} min",
+    "onTheWay": "The bus is on its way",
+    "approaching": "The bus is near home",
+    "boarded": "Ahmed is on the bus",
+    "arrived": "Ahmed is at school"
+  },
   "demo": {
     "sectionTitle": "Interactive Demo Access",
     "quickAccess": "Instant one-click demo login",

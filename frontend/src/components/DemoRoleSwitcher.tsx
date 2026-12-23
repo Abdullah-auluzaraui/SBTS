@@ -14,13 +14,14 @@ import {
   AlertCircle,
   Layers,
   BookOpen,
-  Compass,
   X
 } from 'lucide-react';
 import api from '../services/apiService';
 import DemoGuideModal from './DemoGuideModal';
 
-const DEMO_USERS_MAP: Record<UserRole, { username: string; labelAr: string; labelEn: string; icon: any; color: string; descAr: string }> = {
+export const DEMO_PASSWORD = 'Aa1234';
+
+export const DEMO_USERS_MAP: Record<UserRole, { username: string; labelAr: string; labelEn: string; icon: any; color: string; descAr: string }> = {
   driver: {
     username: 'driver01',
     labelAr: 'السائق',
@@ -86,7 +87,7 @@ export const DemoRoleSwitcher: React.FC = () => {
         logout();
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
-      await login(target.username, 'Aa1234');
+      await login(target.username, DEMO_PASSWORD);
       setIsMobileSheetOpen(false);
     } catch (err: any) {
       console.error('Demo role switch failed:', err);
