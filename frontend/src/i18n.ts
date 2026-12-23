@@ -1,21 +1,17 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
-import HttpBackend from 'i18next-http-backend';
+import ar from './locales/ar.json';
+import en from './locales/en.json';
 
 i18n
-  .use(HttpBackend)
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
     fallbackLng: 'ar',
     supportedLngs: ['ar', 'en'],
-    backend: {
-      loadPath: '/locales/{{lng}}/translation.json',
-      // Cache-bust so newly added keys are picked up without a manual hard-refresh.
-      queryStringParams: { v: import.meta.env.DEV ? String(Date.now()) : (import.meta.env.VITE_APP_VERSION || '1') },
-      requestOptions: { cache: 'no-store' },
-    },
+    // Bundled: 9 KB per language costs less than a blank screen during another round trip.
+    resources: { ar: { translation: ar }, en: { translation: en } },
     detection: {
       order: ['localStorage', 'navigator'],
       caches: ['localStorage'],

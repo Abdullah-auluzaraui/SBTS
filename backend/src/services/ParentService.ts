@@ -43,7 +43,9 @@ export class ParentService {
     }
 
     const recentOtps = await OTP.countDocuments({ phone, createdAt: { $gt: new Date(Date.now() - 15 * 60 * 1000) } });
-    if (recentOtps >= 3) {
+    const isDemo = process.env.DEMO_MODE === 'true';
+    // Demo visitors share one phone number
+    if (recentOtps >= 3 && !isDemo) {
       throw new AppError(429, 'RATE_LIMIT_EXCEEDED', 'لقد تجاوزت الحد المسموح من المحاولات. يرجى المحاولة لاحقاً.');
     }
 
@@ -61,7 +63,7 @@ export class ParentService {
     console.log(`⏳ Expires in 5 minutes.`);
     console.log(`========================================\n`);
 
-    return { studentId: student._id };
+    return { studentId: student._id, mockOtp: isDemo ? otpCode : undefined };
   }
 
   static async verifyLinking(schoolId: string | undefined, parentUser: { _id: mongoose.Types.ObjectId; phone?: string }, otp: string, studentId: string, phoneInput?: string) {
@@ -258,7 +260,7 @@ export class ParentService {
       throw new AppError(403, 'ACCESS_DENIED', 'ليس لديك إذن لتتبع هذه الحافلة');
     }
 
-    const tripQuery: any = { bus: bus._id, status: 'active' };
+    const tripQuery: any = { bus: bus._id, status: 'active', startedAt: { $gte: new Date().setHours(0, 0, 0, 0) } };
     if (schoolId) {
       tripQuery.school = schoolId;
     } else if (bus.school) {

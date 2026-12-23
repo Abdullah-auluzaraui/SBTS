@@ -1,482 +1,192 @@
-import { useState, useEffect, useRef } from 'react';
-import {
-    MapContainer, TileLayer, Marker, Polyline, Tooltip, useMap
-} from 'react-leaflet';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import {
-    Bus, Navigation2, Loader2, AlertCircle,
-    User, Users, Clock
-} from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import api from '../../services/apiService';
 import axios from 'axios';
-import io from 'socket.io-client';
+import { io } from 'socket.io-client';
+import { Bus } from 'lucide-react';
+import api from '../../services/apiService';
+import { getSocketUrl } from '../../hooks/useNotifications';
+import SharedBusMap from '../../components/maps/SharedBusMap';
+import { Alert, EmptyState, PageHeader, Skeleton, Surface } from '../../components/ui';
 import { IApiBus, IApiStudent } from '../../types/api';
 import { haversineMeters } from '../../utils/haversine';
 
-const getSocketUrl = () => {
-    const envUrl = import.meta.env.VITE_API_URL;
-    if (envUrl) {
-        return (envUrl as string).trim().replace(/\/+$/, '').replace(/\/api$/, '');
-    }
-    return import.meta.env.DEV ? 'http://localhost:5000' : window.location.origin;
-};
+type LatLng = { lat: number; lng: number };
+type LngLat = [number, number];
 
-// ── Fix default Leaflet icons ─────────────────────────────────────────────
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-    iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-    iconUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-    shadowUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
-
-const studentIcon = new L.Icon({
-    iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
-    iconSize: [20, 33], iconAnchor: [10, 33], popupAnchor: [1, -28], shadowSize: [33, 33]
-});
-
-const schoolIcon = new L.Icon({
-    iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
-    iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41]
-});
-
-const liveBusMarkerIcon = L.divIcon({
-    html: `
-      <div style="position:relative;width:42px;height:42px;display:flex;align-items:center;justify-content:center;">
-        <div style="position:absolute;inset:0;border-radius:9999px;background:rgba(59,130,246,0.25);animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
-        <div style="position:relative;width:36px;height:36px;border-radius:9999px;background:#2563eb;color:#ffffff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(37,99,235,0.45);border:2.5px solid #ffffff;">
-          <svg style="width:20px;height:20px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 6v6"></path>
-            <path d="M15 6v6"></path>
-            <path d="M2 12h19.6"></path>
-            <path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"></path>
-            <circle cx="7" cy="18" r="2"></circle>
-            <path d="M9 18h5"></path>
-            <circle cx="16" cy="18" r="2"></circle>
-          </svg>
-        </div>
-      </div>
-    `,
-    className: 'sbts-bus-marker',
-    iconSize: [42, 42],
-    iconAnchor: [21, 21],
-    popupAnchor: [0, -22]
-});
-
-// Auto-fit bounds when route path changes
-const FitBounds = ({ path }: { path: [number, number][] }) => {
-    const map = useMap();
-    useEffect(() => {
-        if (path && path.length > 1) {
-            map.fitBounds(L.latLngBounds(path), { padding: [50, 50] });
-        }
-    }, [path, map]);
-    return null;
-};
-
-interface ILiveBusLocation {
-    lat: number;
-    lng: number;
+interface Selection {
+    stops: IApiStudent[];
+    route: LatLng[];
+    meta: { duration: number; distance: string } | null;
 }
 
-// Auto-center ONCE on first live location — then hands-off so admin can pan freely
-const LiveBusController = ({ liveBusLocation }: { liveBusLocation: ILiveBusLocation | null }) => {
-    const map = useMap();
-    const centeredRef = useRef(false);
-    useEffect(() => {
-        if (liveBusLocation?.lat && liveBusLocation?.lng && !centeredRef.current) {
-            centeredRef.current = true;
-            map.setView([liveBusLocation.lat, liveBusLocation.lng], 15, { animate: true, duration: 0.5 });
+const NOTHING: Selection = { stops: [], route: [], meta: null };
+
+// Any of these means the student is no longer waiting at the home stop
+const LEFT_STOP = new Set(['boarding', 'exit', 'absent', 'no_board', 'arrived_home', 'no_receiver']);
+
+/** Homes to school, in OSRM's best order; straight lines between stops when it is unreachable. */
+const routeFor = async (coords: LngLat[]) => {
+    const path = coords.map((c) => c.join(',')).join(';');
+    try {
+        const { data } = await axios.get(`https://router.project-osrm.org/trip/v1/driving/${path}?roundtrip=false&source=any&destination=last&geometries=geojson`, { timeout: 6000 });
+        const trip = data.code === 'Ok' && data.trips?.[0];
+        if (trip) {
+            return {
+                route: trip.geometry.coordinates.map(([lng, lat]: LngLat): LatLng => ({ lat, lng })),
+                meta: { duration: Math.ceil(trip.duration / 60), distance: (trip.distance / 1000).toFixed(1) },
+            };
         }
-    }, [liveBusLocation, map]);
-    return null;
+    } catch (err) {
+        console.warn('OSRM unavailable, using straight lines:', err);
+    }
+    let meters = 0;
+    for (let i = 1; i < coords.length; i++) meters += haversineMeters(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0]);
+    return {
+        route: coords.map(([lng, lat]): LatLng => ({ lat, lng })),
+        meta: { duration: Math.max(5, Math.ceil((meters / 1000 / 25) * 60)), distance: (meters / 1000).toFixed(1) },
+    };
 };
 
-// Default fallback center (Riyadh)
-const DEFAULT_CENTER = [24.7136, 46.6753] as [number, number];
-
-const FleetMap = () => {
+const FleetMap: React.FC = () => {
     const { t } = useTranslation();
     const [buses, setBuses] = useState<IApiBus[]>([]);
-    const [school, setSchool] = useState<{ name?: string; location?: any } | null>(null);
-    const [schoolPos, setSchoolPos] = useState<[number, number] | null>(null); // [lat, lng] from DB
-    const [selectedBus, setSelectedBus] = useState<IApiBus | null>(null);
-    const [students, setStudents] = useState<IApiStudent[]>([]);
-    const [routePath, setRoutePath] = useState<[number, number][]>([]);
-    const [osrmMeta, setOsrmMeta] = useState<{ duration: number; distance: string } | null>(null);
+    const [school, setSchool] = useState<{ name?: string; location?: { coordinates: LngLat } } | null>(null);
     const [loading, setLoading] = useState(true);
+    const [selected, setSelected] = useState<IApiBus | null>(null);
+    const [selection, setSelection] = useState<Selection>(NOTHING);
     const [routeLoading, setRouteLoading] = useState(false);
     const [error, setError] = useState('');
-    const [liveBusLocation, setLiveBusLocation] = useState<ILiveBusLocation | null>(null);
-    const [studentStatusMap, setStudentStatusMap] = useState<Map<string, string>>(new Map());
-    const socketRef = useRef<any>(null);
+    const [busLocation, setBusLocation] = useState<LatLng | null>(null);
+    const [events, setEvents] = useState<Map<string, string>>(new Map());
+    const selectedId = useRef('');
 
-    // Events that mean the student is no longer at their home stop
-    const HIDDEN_EVENTS = new Set(['boarding', 'exit', 'absent', 'no_board', 'arrived_home', 'no_receiver']);
-
-    // ── Load buses + school location ─────────────────────────────────────
-    useEffect(() => {
-        const init = async () => {
-            try {
-                const [busRes, schoolRes] = await Promise.all([
-                    api.get('/buses'),
-                    api.get('/admin/school')
-                ]);
-                setBuses(busRes.data.buses);
-                const schoolData = schoolRes.data.school;
-                setSchool(schoolData);
-                const loc = schoolData?.location;
-                if (loc?.coordinates?.[0] !== 0) {
-                    setSchoolPos([loc.coordinates[1], loc.coordinates[0]]); // [lat, lng]
-                }
-            } catch (err: unknown) {
-                console.error(err);
-            } finally {
-                setLoading(false);
-            }
-        };
-        init();
-    }, []);
-
-    // ── Socket.io: listen for real-time bus location updates ─────────────
-    useEffect(() => {
-        const token = localStorage.getItem('token');
-        if (!token) return;
-
-        const socket = io(getSocketUrl(), { auth: { token } });
-        socketRef.current = socket;
-
-        socket.on('bus:location', (payload: { busId: string; lat: number; lng: number }) => {
-            if (selectedBus && String(payload.busId) === String(selectedBus._id)) {
-                setLiveBusLocation({ lat: payload.lat, lng: payload.lng });
-            }
-        });
-
-        socket.on('student:status', (payload: { busId: string; studentId: string; event: string }) => {
-            if (selectedBus && String(payload.busId) === String(selectedBus._id)) {
-                setStudentStatusMap(prev =>
-                    new Map(prev).set(String(payload.studentId), payload.event)
-                );
-            }
-        });
-
-        return () => {
-            socket.off('bus:location');
-            socket.off('student:status');
-            socket.disconnect();
-            socketRef.current = null;
-        };
-    }, [selectedBus]);
-
-    // ── When a bus is selected, fetch its students and auto-route ─────────
-    const handleSelectBus = async (bus: IApiBus) => {
-        setSelectedBus(bus);
-        setLiveBusLocation(null);
-        setStudentStatusMap(new Map());
-        setRoutePath([]);
-        setOsrmMeta(null);
+    const selectBus = useCallback(async (bus: IApiBus, schoolCoords?: LngLat) => {
+        selectedId.current = String(bus._id);
+        const isCurrent = () => selectedId.current === String(bus._id);
+        setSelected(bus);
+        setSelection(NOTHING);
+        setBusLocation(null);
+        setEvents(new Map());
         setError('');
-        setRouteLoading(true);
 
-        if (!schoolPos) {
+        if (!schoolCoords || schoolCoords[0] === 0) {
             setError(t('fleetMap.errors.noSchoolLocation'));
-            setRouteLoading(false);
             return;
         }
 
+        setRouteLoading(true);
         try {
-            const [studentsRes, locationRes] = await Promise.all([
+            const [studentsRes, liveRes] = await Promise.all([
                 api.get(`/students?busId=${bus._id}`),
-                api.get(`/buses/${bus._id}/active-location`).catch(() => ({ data: { lastLocation: null, studentEvents: [] } }))
+                api.get(`/buses/${bus._id}/active-location`).catch(() => ({ data: { lastLocation: null, studentEvents: [] } })),
             ]);
+            if (!isCurrent()) return;
 
-            const busStudents = (studentsRes.data.students || []).filter(
-                (s: IApiStudent) => s.location?.coordinates?.[0] !== 0 && s.location?.coordinates?.[1] !== 0
+            const stops: IApiStudent[] = (studentsRes.data.students || []).filter(
+                (s: IApiStudent) => s.location && s.location.coordinates[0] !== 0 && s.location.coordinates[1] !== 0
             );
-            setStudents(busStudents);
+            // A socket update that arrived while loading is newer than this answer
+            if (liveRes.data.lastLocation) setBusLocation((now) => now ?? liveRes.data.lastLocation);
+            setEvents((now) => new Map([
+                ...(liveRes.data.studentEvents || []).map((e: { studentId: string; event: string }): [string, string] => [String(e.studentId), e.event]),
+                ...now,
+            ]));
 
-            if (locationRes.data.lastLocation) {
-                setLiveBusLocation(locationRes.data.lastLocation);
-            }
-
-            if (locationRes.data.studentEvents?.length > 0) {
-                const statusMap = new Map();
-                locationRes.data.studentEvents.forEach(({ studentId, event }: { studentId: string; event: string }) => {
-                    statusMap.set(String(studentId), event);
-                });
-                setStudentStatusMap(statusMap);
-            }
-
-            if (busStudents.length === 0) {
+            if (!stops.length) {
                 setError(t('fleetMap.errors.noStudentLocations'));
-                setRouteLoading(false);
                 return;
             }
-
-            // Route: students’ homes → school (students are pickup stops, school is destination)
-            const studentCoords = busStudents
-                .map((s: IApiStudent) => `${s.location!.coordinates[0]},${s.location!.coordinates[1]}`)
-                .join(';');
-            // School is the last point [lng, lat]
-            const schoolCoord = `${schoolPos[1]},${schoolPos[0]}`;
-            const coordsString = `${studentCoords};${schoolCoord}`;
-
-            const osrmUrl = `https://router.project-osrm.org/trip/v1/driving/${coordsString}?roundtrip=false&source=any&destination=last&geometries=geojson`;
-            try {
-                const { data: osrmData } = await axios.get(osrmUrl, { timeout: 6000 });
-                if (osrmData.code === 'Ok' && osrmData.trips?.length > 0) {
-                    const trip = osrmData.trips[0];
-                    const leafletPath = trip.geometry.coordinates.map((c: [number, number]) => [c[1], c[0]]);
-                    setRoutePath(leafletPath);
-                    setOsrmMeta({
-                        duration: Math.ceil(trip.duration / 60),
-                        distance: (trip.distance / 1000).toFixed(1)
-                    });
-                    return;
-                }
-            } catch (osrmErr) {
-                console.warn('FleetMap OSRM unreachable, using interpolated fallback:', osrmErr);
-            }
-
-            // Fallback: direct interpolation
-            const rawCoords: Array<[number, number]> = [
-                ...busStudents.map((s: IApiStudent) => [s.location!.coordinates[1], s.location!.coordinates[0]] as [number, number]),
-                [schoolPos[0], schoolPos[1]] as [number, number]
-            ];
-            const leafletPath: Array<[number, number]> = [];
-            let totalMeters = 0;
-            for (let i = 0; i < rawCoords.length - 1; i++) {
-                const [lat1, lng1] = rawCoords[i];
-                const [lat2, lng2] = rawCoords[i + 1];
-                totalMeters += haversineMeters(lat1, lng1, lat2, lng2);
-                for (let s = 0; s < 15; s++) {
-                    const t = s / 15;
-                    leafletPath.push([lat1 + (lat2 - lat1) * t, lng1 + (lng2 - lng1) * t]);
-                }
-            }
-            leafletPath.push(rawCoords[rawCoords.length - 1]);
-            setRoutePath(leafletPath);
-            setOsrmMeta({
-                duration: Math.max(5, Math.ceil((totalMeters / 1000 / 25) * 60)),
-                distance: (totalMeters / 1000).toFixed(1)
-            });
+            const result = await routeFor([...stops.map((s) => s.location!.coordinates), schoolCoords]);
+            if (isCurrent()) setSelection({ stops, ...result });
         } catch (err: unknown) {
             console.error(err);
-            setError(t('fleetMap.errors.fetchError'));
+            if (isCurrent()) setError(t('fleetMap.errors.fetchError'));
         } finally {
-            setRouteLoading(false);
+            if (isCurrent()) setRouteLoading(false);
         }
-    };
+    }, [t]);
 
-    // Mobile: which panel is visible ('list' | 'map')
-    const [mobileView, setMobileView] = useState('list');
+    useEffect(() => {
+        Promise.all([api.get('/buses'), api.get('/admin/school')])
+            .then(([busRes, schoolRes]) => {
+                setBuses(busRes.data.buses);
+                setSchool(schoolRes.data.school);
+                // Open on a real route instead of an empty map
+                if (busRes.data.buses[0]) selectBus(busRes.data.buses[0], schoolRes.data.school?.location?.coordinates);
+            })
+            .catch((err) => { console.error(err); setError(t('common.loadFailed')); })
+            .finally(() => setLoading(false));
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // When a bus is selected on mobile, switch to map view automatically
-    const handleSelectBusAndView = (bus: IApiBus) => {
-        handleSelectBus(bus);
-        setMobileView('map');
-    };
+    useEffect(() => {
+        const token = localStorage.getItem('token');
+        if (!token) return;
+        const socket = io(getSocketUrl(), { auth: { token } });
+        socket.on('bus:location', (p: LatLng & { busId: string }) => {
+            if (String(p.busId) === selectedId.current) setBusLocation({ lat: p.lat, lng: p.lng });
+        });
+        socket.on('student:status', (p: { busId: string; studentId: string; event: string }) => {
+            if (String(p.busId) === selectedId.current) setEvents((prev) => new Map(prev).set(String(p.studentId), p.event));
+        });
+        return () => { socket.disconnect(); };
+    }, []);
 
     return (
-        <div className="flex flex-col gap-4">
-            {/* Header */}
-            <div className="flex items-center justify-between flex-wrap gap-2">
-                <h2 className="text-xl sm:text-2xl font-bold text-gray-800 flex items-center gap-3">
-                    <Bus size={22} className="text-primary-500" />
-                    {t('fleetMap.title')}
-                </h2>
-                <p className="text-sm text-gray-500 hidden sm:block">{t('fleetMap.subtitle')}</p>
-            </div>
+        <>
+            <PageHeader title={t('fleetMap.title')} />
+            {error && <Alert tone="warning" className="mb-4">{error}</Alert>}
 
-            {/* Error */}
-            {error && (
-                <div className="p-3 bg-amber-50 border border-amber-100 rounded-xl text-sm text-amber-700 flex items-center gap-2">
-                    <AlertCircle size={16} className="shrink-0" />
-                    {error}
-                </div>
-            )}
-
-            {/* ── Mobile Tab Bar (only visible on small screens) ─────────── */}
-            <div className="flex lg:hidden bg-gray-100 p-1 rounded-xl">
-                <button
-                    onClick={() => setMobileView('list')}
-                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${mobileView === 'list' ? 'bg-white text-primary-600 shadow-sm' : 'text-gray-500'}`}
-                >
-                    {t('fleetMap.busList')}
-                </button>
-                <button
-                    onClick={() => setMobileView('map')}
-                    className={`flex-1 py-2 rounded-lg text-sm font-bold transition-all ${mobileView === 'map' ? 'bg-white text-primary-600 shadow-sm' : 'text-gray-500'}`}
-                >
-                    {t('fleetMap.map')} {selectedBus ? `┬╖ ${selectedBus.busId}` : ''}
-                </button>
-            </div>
-
-            {/* ── Route Info Bar (shown when bus selected) ──────────────── */}
-            {selectedBus && (
-                <div className="bg-white border border-gray-100 rounded-2xl px-4 py-3 flex flex-wrap items-center gap-3 shadow-sm text-sm">
-                    <div className="flex items-center gap-2 font-bold text-gray-700">
-                        <Bus size={15} className="text-primary-500" />
-                        <span>{selectedBus.busId}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-gray-500">
-                        <Users size={14} />
-                        <span>{t('fleetMap.studentCount', { count: students.length })}</span>
-                    </div>
-                    {osrmMeta && (
-                        <>
-                            <div className="flex items-center gap-1.5 text-blue-600 font-bold">
-                                <Clock size={13} />
-                                <span>{t('fleetMap.durationMin', { duration: osrmMeta.duration })}</span>
-                            </div>
-                            <div className="flex items-center gap-1.5 text-blue-600 font-bold">
-                                <Navigation2 size={13} />
-                                <span>{t('fleetMap.distanceKm', { distance: osrmMeta.distance })}</span>
-                            </div>
-                        </>
-                    )}
-                    {routeLoading && (
-                        <div className="flex items-center gap-1.5 text-gray-400">
-                            <Loader2 size={13} className="animate-spin" />
-                            <span>{t('fleetMap.calculating')}</span>
-                        </div>
-                    )}
-                </div>
-            )}
-
-            {/* ── Main Content: Side-by-side on desktop, tabs on mobile ──── */}
-            <div className="flex flex-col lg:flex-row gap-4">
-
-                {/* Bus List — hidden on mobile when map tab is active */}
-                <div className={`w-full lg:w-72 shrink-0 flex flex-col gap-3 ${mobileView === 'map' ? 'hidden lg:flex' : 'flex'}`}>
-                    {loading ? (
-                        <div className="flex justify-center p-8">
-                            <Loader2 size={28} className="animate-spin text-primary-400" />
-                        </div>
-                    ) : buses.length === 0 ? (
-                        <div className="text-center p-6 bg-gray-50 rounded-2xl border border-gray-100 text-gray-400 text-sm">
-                            {t('fleetMap.noBuses')}
-                        </div>
-                    ) : (
-                        buses.map(bus => {
-                            const isSelected = selectedBus?._id === bus._id;
+            {loading ? <Surface><Skeleton /></Surface> : buses.length === 0 ? (
+                <Surface><EmptyState icon={Bus} title={t('fleetMap.noBuses')} /></Surface>
+            ) : (
+                <div className="flex-1 grid gap-4 lg:gap-6 content-start lg:content-stretch grid-cols-[minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]">
+                    {/* A side list on large screens, a swipeable row above the map on small ones */}
+                    <ul aria-label={t('fleetMap.busList')} className="flex gap-2 max-lg:overflow-x-auto max-lg:-mx-4 max-lg:px-4 max-lg:py-1 lg:flex-col">
+                        {buses.map((bus) => {
+                            const isSelected = selected?._id === bus._id;
                             return (
-                                <button
-                                    key={bus._id}
-                                    onClick={() => handleSelectBusAndView(bus)}
-                                    className={`w-full text-right p-4 rounded-2xl border transition-all ${isSelected
-                                            ? 'bg-primary-50 border-primary-200 shadow-md shadow-primary-100'
-                                            : 'bg-white border-gray-100 hover:border-gray-200 hover:shadow-sm'
-                                        }`}
-                                >
-                                    <div className="flex items-center gap-3">
-                                        <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${isSelected ? 'bg-primary-500' : 'bg-gray-100'}`}>
-                                            <Bus size={16} className={isSelected ? 'text-white' : 'text-gray-500'} />
-                                        </div>
-                                        <div className="flex-1 min-w-0">
-                                            <p className={`font-bold text-sm ${isSelected ? 'text-primary-700' : 'text-gray-800'}`}>
-                                                {bus.busId}
-                                            </p>
-                                            <p className="text-[11px] text-gray-400">{t('fleetMap.capacity', { count: bus.capacity })}</p>
-                                        </div>
-                                        {isSelected && (
-                                            <div className="w-2 h-2 rounded-full bg-primary-500 shrink-0" />
-                                        )}
-                                    </div>
-                                    {bus.driver ? (
-                                        <div className="flex items-center gap-1.5 text-[11px] text-gray-500 mt-2 pr-12">
-                                            <User size={11} />
-                                            <span>{bus.driver.name}</span>
-                                        </div>
-                                    ) : (
-                                        <p className="text-[11px] text-amber-500 font-bold mt-2 pr-12">{t('fleetMap.noDriver')}</p>
-                                    )}
-                                </button>
+                                <li key={bus._id} className="shrink-0">
+                                    <button
+                                        type="button"
+                                        aria-pressed={isSelected}
+                                        onClick={() => selectBus(bus, school?.location?.coordinates)}
+                                        className={`w-full flex items-center gap-3 ps-3 pe-4 py-3 rounded-control text-start transition-[transform,background-color] duration-150 active:scale-[0.98] ${isSelected ? 'bg-white shadow-raised ring-2 ring-primary-700' : 'bg-white shadow-raised hover:bg-slate-100'}`}
+                                    >
+                                        <span className={`w-10 h-10 shrink-0 rounded-full inline-flex items-center justify-center text-slate-900 ${isSelected ? 'bg-amber-400' : 'bg-slate-100'}`}><Bus size={20} aria-hidden /></span>
+                                        <span className="min-w-0">
+                                            <span className="block font-medium">{bus.busId}</span>
+                                            <span className="block text-sm text-slate-600 truncate">{bus.driver?.name || t('fleetMap.noDriver')}</span>
+                                        </span>
+                                    </button>
+                                </li>
                             );
-                        })
-                    )}
-                </div>
+                        })}
+                    </ul>
 
-                {/* Map — hidden on mobile when list tab is active */}
-                <div className={`flex-1 min-w-0 ${mobileView === 'list' ? 'hidden lg:block' : 'block'}`}>
-                    <div className="relative rounded-2xl overflow-hidden border border-gray-200 shadow-inner z-0"
-                        style={{ height: 'calc(100vh - 280px)', minHeight: '400px' }}>
-
-                        {/* Overlay when no bus selected */}
-                        {!selectedBus && (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center bg-gray-50/90 z-10 gap-4">
-                                <div className="w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center">
-                                    <Bus size={32} className="text-primary-400" />
-                                </div>
-                                <p className="text-gray-500 font-bold text-sm text-center px-8">
-                                    {t('fleetMap.selectBusHint')}
-                                </p>
-                            </div>
+                    <div className="relative h-[60dvh] min-h-80 lg:h-auto lg:min-h-96 lg:max-h-[calc(100dvh-7rem)] lg:sticky lg:top-20 rounded-surface overflow-hidden shadow-raised">
+                        <SharedBusMap
+                            key={selected?._id}
+                            school={school}
+                            students={selection.stops.filter((s) => !LEFT_STOP.has(events.get(String(s.id)) || '')).map((s) => ({ _id: s.id, name: s.name, location: s.location ?? undefined }))}
+                            routePath={selection.route}
+                            busLocation={busLocation}
+                            busLabel={selected?.busId}
+                            routeLoading={routeLoading}
+                            glideMs={1500}
+                        />
+                        {selection.meta && (
+                            <dl className="absolute z-10 top-3 end-3 px-3.5 py-2.5 rounded-control bg-white shadow-floating text-sm space-y-0.5">
+                                <dt className="sr-only">{t('fleetMap.title')}</dt>
+                                <dd className="font-medium">{t('fleetMap.durationMin', { duration: selection.meta.duration })}</dd>
+                                <dd className="text-slate-600">{t('fleetMap.distanceKm', { distance: selection.meta.distance })}</dd>
+                                <dd className="text-slate-600">{t('busManagement.studentCount', { count: selection.stops.length })}</dd>
+                            </dl>
                         )}
-
-                        <MapContainer
-                            center={schoolPos || DEFAULT_CENTER}
-                            zoom={12}
-                            style={{ height: '100%', width: '100%' }}
-                            className="z-0"
-                        >
-                            <TileLayer
-                                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                                attribution="&copy; OpenStreetMap"
-                            />
-
-                            {schoolPos && (
-                                <Marker position={schoolPos} icon={schoolIcon}>
-                                    <Tooltip direction="top" offset={[0, -42]} permanent opacity={0.95} className="font-sans font-bold text-xs">
-                                        {school?.name || t('fleetMap.school', 'المدرسة')}
-                                    </Tooltip>
-                                </Marker>
-                            )}
-
-                            {students
-                                .filter(s => !HIDDEN_EVENTS.has(studentStatusMap.get(s.id) || ''))
-                                .map(s => {
-                                    const lat = s.location!.coordinates[1];
-                                    const lng = s.location!.coordinates[0];
-                                    return (
-                                        <Marker key={s.id} position={[lat, lng]} icon={studentIcon}>
-                                            <Tooltip direction="top" offset={[0, -34]} opacity={0.95} className="font-sans font-bold text-xs">
-                                                {s.name}
-                                            </Tooltip>
-                                        </Marker>
-                                    );
-                                })
-                            }
-
-                            {routePath.length > 0 && (
-                                <>
-                                    <Polyline positions={routePath} color="#3b82f6" weight={5} opacity={0.8} dashArray="8 4" />
-                                    <FitBounds path={routePath} />
-                                </>
-                            )}
-
-                            {liveBusLocation?.lat && liveBusLocation?.lng && (
-                                <Marker
-                                    position={[liveBusLocation.lat, liveBusLocation.lng]}
-                                    icon={liveBusMarkerIcon}
-                                >
-                                    <Tooltip direction="top" offset={[0, -30]} opacity={1} permanent>
-                                        <span className="font-bold text-blue-700">{selectedBus?.busId}</span>
-                                    </Tooltip>
-                                </Marker>
-                            )}
-
-                            <LiveBusController liveBusLocation={liveBusLocation} />
-                        </MapContainer>
                     </div>
                 </div>
-            </div>
-        </div>
+            )}
+        </>
     );
 };
 
 export default FleetMap;
-

@@ -11,9 +11,16 @@ export interface ServerToClientEvents {
   "student:status": (data: {
     busId: string;
     studentId: string;
-    event: AttendanceEvent;
+    /** null: the driver took the last status back */
+    event: AttendanceEvent | null;
     tripType: TripType;
+    recordedBy?: "NFC" | "manual";
   }) => void;
+
+  /** Progress of the simulated drive; speed is null when it stands still. */
+  "trip:sim": (data: { tripId: string; index: number; speed: number | null }) => void;
+
+  "attendance:undone": () => void;
 
   "trip:status": (data: {
     tripId: string;

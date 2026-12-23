@@ -3,9 +3,9 @@ import Bus, { IBus } from '../models/Bus';
 import User from '../models/User';
 import Student, { ILocationPoint } from '../models/Student';
 import School from '../models/School';
-import Trip from '../models/Trip';
 import Attendance from '../models/Attendance';
 import { AppError } from '../utils/AppError';
+import { TripService } from './TripService';
 
 function sqDist(latA: number, lngA: number, latB: number, lngB: number): number {
   const dlat = latA - latB;
@@ -286,7 +286,7 @@ export class BusService {
       throw new AppError(404, 'BUS_NOT_FOUND');
     }
 
-    const trip = await Trip.findOne({ bus: bus._id, status: 'active' })
+    const trip = await TripService.activeTrip(bus._id)
       .select('lastLocation tripType')
       .lean();
 

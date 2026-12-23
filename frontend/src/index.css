@@ -1,21 +1,63 @@
+@font-face {
+    font-family: 'Readex Pro';
+    font-weight: 400 600;
+    font-display: swap;
+    src: url('./assets/fonts/readex-pro-arabic.woff2') format('woff2');
+    unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+2010-2011, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+    font-family: 'Readex Pro';
+    font-weight: 400 600;
+    font-display: swap;
+    src: url('./assets/fonts/readex-pro-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* Leaflet RTL isolation & Tooltip precision fix */
-.leaflet-container {
-    direction: ltr !important;
+@layer base {
+    body {
+        @apply bg-slate-50 text-slate-900 antialiased;
+        -webkit-tap-highlight-color: transparent; /* every control has its own pressed state */
+    }
+
+    /* Fast repeated taps must not zoom the page */
+    a, button, label, select {
+        touch-action: manipulation;
+    }
+
+    :focus-visible {
+        outline: 2px solid #15803d;
+        outline-offset: 2px;
+    }
+
+    dialog::backdrop {
+        background: rgb(15 23 42 / 0.5);
+        animation: backdrop 200ms ease-out;
+    }
+
+    /* The page behind an open dialog must not scroll */
+    html:has(dialog[open]) {
+        overflow: hidden;
+        scrollbar-gutter: stable;
+    }
 }
 
-.leaflet-tooltip {
-    direction: rtl;
-    text-align: center;
-    font-family: inherit;
-    white-space: nowrap;
+@keyframes backdrop {
+    from { opacity: 0; }
 }
 
-.leaflet-popup-content {
-    direction: rtl;
-    text-align: right;
-    font-family: inherit;
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after,
+    dialog::backdrop {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }

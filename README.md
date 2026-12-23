@@ -336,7 +336,7 @@ SBTS/
 │   │   ├── server.ts         # HTTP + Socket.io server entry point
 │   │   ├── seed.ts           # Basic seeder
 │   │   └── seed-demo.ts      # Full demo data seeder (510 lines)
-│   ├── tests/                # Jest test suites (108 tests)
+│   ├── tests/                # Jest test suites (122 tests)
 │   ├── Dockerfile            # Multi-stage production build
 │   └── package.json
 │
@@ -344,13 +344,13 @@ SBTS/
 │   ├── src/
 │   │   ├── components/       # Reusable components (17 + 4 map components)
 │   │   ├── context/          # Auth context (JWT token management)
+│   │   ├── locales/          # i18n translation files (en + ar)
 │   │   ├── hooks/            # Custom hooks (notifications)
 │   │   ├── pages/            # Page components (8 pages + 6 admin sub-pages)
 │   │   ├── services/         # Axios API service
 │   │   ├── types/            # TypeScript interfaces
 │   │   ├── utils/            # Validation, Haversine, error utilities
 │   │   └── App.tsx           # Router with role-based route guards
-│   ├── public/locales/       # i18n translation files (en + ar)
 │   ├── nginx.conf            # Production Nginx config
 │   ├── Dockerfile            # Multi-stage build (Vite → Nginx)
 │   └── package.json
@@ -384,8 +384,8 @@ SBTS/
 The system supports **English** and **Arabic** with full RTL layout switching. The language direction is applied at the `<html>` element level on language change.
 
 Translation files:
-- `frontend/public/locales/en/translation.json`
-- `frontend/public/locales/ar/translation.json`
+- `frontend/src/locales/en.json`
+- `frontend/src/locales/ar.json`
 
 Arabic-specific text processing:
 - **Name normalization** — Unifies Alef forms (أ, إ, آ, ٱ → ا), Teh Marbuta (ة → ه), Alef Maksura (ى → ي), removes diacritics and Tatweel.
@@ -409,7 +409,7 @@ Arabic-specific text processing:
 
 ## Roadmap & Scalability
 
-While the current web platform and backend engine are fully functional, containerized, and tested across 11 test suites (108 tests), the system was deliberately architected with clean API contracts and decoupled services to accommodate real-world commercial evolution:
+While the current web platform and backend engine are fully functional, containerized, and tested across 14 test suites (122 tests), the system was deliberately architected with clean API contracts and decoupled services to accommodate real-world commercial evolution:
 
 - **Native Mobile Clients (React Native / Flutter)**
   - **Driver App:** Background geolocation service with wake-lock persistence, handling continuous GPS broadcasting even when the phone screen is locked or during incoming calls.

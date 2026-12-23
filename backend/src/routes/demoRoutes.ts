@@ -1,8 +1,9 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import User from '../models/User';
 import Student from '../models/Student';
 import Bus from '../models/Bus';
-import { runSeed } from '../seed-demo';
+import { runSeed, unlinkedStudent } from '../seed-demo';
+import { demoReset } from '../middleware/demoGuard';
 
 const router = Router();
 
@@ -108,6 +109,22 @@ router.get('/health', async (_req: Request, res: Response): Promise<void> => {
 });
 
 /**
+ * POST /api/demo/unlinked-student
+ * ID and birth date of a child nobody claimed, so visitors can finish the linking steps.
+ */
+router.post('/unlinked-student', async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
+  if (!isDemoEnabled()) {
+    res.status(403).json({ success: false, errorCode: 'DEMO_DISABLED' });
+    return;
+  }
+  try {
+    res.json({ success: true, ...(await unlinkedStudent()) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
  * POST /api/demo/reset
  */
 router.post('/reset', async (_req: Request, res: Response): Promise<void> => {
@@ -121,7 +138,8 @@ router.post('/reset', async (_req: Request, res: Response): Promise<void> => {
   }
 
   try {
-    await runSeed();
+    // Two visitors pressing reset together share one run
+    await (demoReset.current ??= runSeed().finally(() => { demoReset.current = null; }));
     res.json({
       success: true,
       message: 'تم إعادة ضبط البيانات التجريبية بنجاح.'

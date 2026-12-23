@@ -1,31 +1,34 @@
-import React, { useEffect } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import React, { lazy, Suspense, useEffect } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { useTranslation } from 'react-i18next';
 import ProtectedRoute from './components/ProtectedRoute';
+import DashboardSkeleton from './components/DashboardSkeleton';
+import DemoRoleSwitcher from './components/DemoRoleSwitcher';
 
 // Pages
+import Landing from './pages/Landing';
 import Login from './pages/Login';
-import Register from './pages/Register';
-import Onboarding from './pages/Onboarding';
-import DriverDashboard from './pages/DriverDashboard';
-import ParentDashboard from './pages/ParentDashboard';
-import SuperAdminDashboard from './pages/SuperAdminDashboard';
 
-// Admin pages (Sprint 2)
-import AdminLayout from './components/AdminLayout';
-import AdminDashboard from './pages/AdminDashboard';
-import BusManagement from './pages/admin/BusManagement';
-import FleetMap from './pages/admin/FleetMap';
-import StudentManagement from './pages/admin/StudentManagement';
-import AttendanceRecords from './pages/admin/AttendanceRecords';
-import DriverManagement from './pages/admin/DriverManagement';
-import ProfilePage from './pages/ProfilePage';
-import DemoRoleSwitcher from './components/DemoRoleSwitcher';
+// Each role downloads only its own screens
+const Register = lazy(() => import('./pages/Register'));
+const Onboarding = lazy(() => import('./pages/Onboarding'));
+const DriverDashboard = lazy(() => import('./pages/DriverDashboard'));
+const ParentDashboard = lazy(() => import('./pages/ParentDashboard'));
+const SuperAdminDashboard = lazy(() => import('./pages/SuperAdminDashboard'));
+const AdminLayout = lazy(() => import('./components/AdminLayout'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const BusManagement = lazy(() => import('./pages/admin/BusManagement'));
+const FleetMap = lazy(() => import('./pages/admin/FleetMap'));
+const StudentManagement = lazy(() => import('./pages/admin/StudentManagement'));
+const AttendanceRecords = lazy(() => import('./pages/admin/AttendanceRecords'));
+const DriverManagement = lazy(() => import('./pages/admin/DriverManagement'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 
 function App(): React.JSX.Element {
   useAuth(); // ensures AuthContext is initialized (interceptors registered in context)
   const { i18n } = useTranslation();
+  const { pathname } = useLocation();
 
   useEffect(() => {
     const isAr = i18n.language?.startsWith('ar');
@@ -38,11 +41,12 @@ function App(): React.JSX.Element {
   const isDemoMode = import.meta.env.VITE_DEMO_MODE === 'true';
 
   return (
-    <>
-      {isDemoMode && <DemoRoleSwitcher />}
+    <div className="min-h-dvh flex flex-col">
+      {isDemoMode && pathname !== '/' && <DemoRoleSwitcher />}
+      <Suspense fallback={<DashboardSkeleton />}>
       <Routes>
         {/* Public routes */}
-        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/" element={isDemoMode ? <Landing /> : <Navigate to="/login" replace />} />
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/onboarding" element={<Onboarding />} />
@@ -81,7 +85,8 @@ function App(): React.JSX.Element {
         {/* Fallback */}
         <Route path="*" element={<Navigate to="/login" replace />} />
       </Routes>
-    </>
+      </Suspense>
+    </div>
   );
 }
 

@@ -1,0 +1,36 @@
+/* ── Leaflet ─────────────────────────────────────────────────────────── */
+.leaflet-container {
+    direction: ltr !important;
+    font-family: inherit !important;
+    @apply bg-slate-100;
+}
+
+.leaflet-tooltip {
+    text-align: center;
+    white-space: nowrap;
+    @apply rounded-control border-0 px-2.5 py-1 text-xs font-medium text-slate-900 shadow-raised;
+}
+
+.leaflet-bar a {
+    @apply text-slate-700;
+}
+
+.leaflet-touch .leaflet-bar a {
+    width: 40px;
+    height: 40px;
+    line-height: 40px;
+}
+
+/* Muted base map so the route and the bus carry the colour */
+.quiet-map .leaflet-tile-pane {
+    filter: grayscale(1) contrast(0.7) brightness(1.18);
+}
+
+/* The bus glides between position updates, except while the map rescales */
+.bus-glide {
+    transition: transform var(--glide, 300ms) linear;
+}
+
+.map-zooming .bus-glide {
+    transition: none;
+}

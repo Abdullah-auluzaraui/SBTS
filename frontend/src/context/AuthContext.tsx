@@ -2,7 +2,7 @@ import React, {
   createContext,
   useContext,
   useState,
-  useEffect,
+  useLayoutEffect,
   ReactNode,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -32,8 +32,9 @@ interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
   loading: boolean;
-  initialLoading: boolean;
   isAuthenticated: boolean;
+  /** The server ended the session; the login page says so. */
+  sessionExpired: boolean;
   login: (username: string, password: string) => Promise<unknown>;
   registerRequest: (
     name: string,
@@ -76,29 +77,19 @@ const ROLE_ROUTES: Record<UserRole, string> = {
 };
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(() => (localStorage.getItem('token') ? JSON.parse(localStorage.getItem('user') || 'null') : null));
+  const [token, setToken] = useState<string | null>(() => (localStorage.getItem('user') ? localStorage.getItem('token') : null));
   const [loading, setLoading] = useState(false);
-  const [initialLoading, setInitialLoading] = useState(true);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const navigate = useNavigate();
 
-  // ─── Session restore on mount ─────────────────────────────────────────────
-  useEffect(() => {
-    const storedToken = localStorage.getItem('token');
-    const storedUser  = localStorage.getItem('user');
-
-    if (storedToken && storedUser) {
-      setToken(storedToken);
-      setUser(JSON.parse(storedUser) as AuthUser);
-    }
-    // Short timeout so the skeleton has at least one render cycle
-    const timer = setTimeout(() => setInitialLoading(false), 400);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // ─── Setup 401 interceptor once logout is available ──────────────────────
-  useEffect(() => {
-    setupAxiosInterceptors(logout);
+  // Layout effect: must be in place before any screen's first request
+  useLayoutEffect(() => {
+    setupAxiosInterceptors(() => {
+      if (!localStorage.getItem('token')) return;
+      logout();
+      setSessionExpired(true);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -106,6 +97,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const persistSession = (newToken: string, newUser: AuthUser): void => {
     setToken(newToken);
     setUser(newUser);
+    setSessionExpired(false);
     localStorage.setItem('token', newToken);
     localStorage.setItem('user', JSON.stringify(newUser));
   };
@@ -219,13 +211,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     user,
     token,
     loading,
-    initialLoading,
     login,
     registerRequest,
     registerVerify,
     logout,
     updateUser,
     isAuthenticated: !!token,
+    sessionExpired,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

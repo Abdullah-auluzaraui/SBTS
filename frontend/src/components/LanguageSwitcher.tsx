@@ -1,26 +1,16 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
+import { buttonClass } from './ui';
 
+/** One button that offers the other language, written in that language. */
 const LanguageSwitcher: React.FC = () => {
   const { i18n } = useTranslation();
-  const current = i18n.language?.startsWith('en') ? 'en' : 'ar';
+  const next = i18n.language?.startsWith('en') ? 'ar' : 'en';
 
   return (
-    <div className="flex rounded-lg overflow-hidden border border-gray-200 text-xs font-bold">
-      {(['ar', 'en'] as const).map(lng => (
-        <button
-          key={lng}
-          onClick={() => i18n.changeLanguage(lng)}
-          className={`px-3 py-1.5 transition-colors ${
-            current === lng
-              ? 'bg-primary-500 text-white'
-              : 'bg-white text-gray-500 hover:bg-gray-50'
-          }`}
-        >
-          {lng === 'ar' ? 'ع' : 'EN'}
-        </button>
-      ))}
-    </div>
+    <button type="button" lang={next} onClick={() => i18n.changeLanguage(next)} className={buttonClass('ghost', 'px-3')}>
+      {next === 'ar' ? 'عربي' : 'English'}
+    </button>
   );
 };
 

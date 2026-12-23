@@ -27,6 +27,7 @@ export interface ITrip extends Document {
   currentTarget: ITripTarget;
   lastLocation: ITripLocation;
   prevLocation: ITripLocation;
+  simIndex: number;
   startedAt: Date;
   completedAt: Date | null;
   createdAt: Date;
@@ -55,6 +56,7 @@ const tripSchema = new Schema<ITrip>({
     lng:       { type: Number, default: null },
     updatedAt: { type: Date, default: null }
   },
+  simIndex:    { type: Number, default: 0 }, // how far the simulator got along routePath
   startedAt:   { type: Date, default: Date.now },
   completedAt: { type: Date, default: null }
 }, { timestamps: true });

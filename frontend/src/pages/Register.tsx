@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTranslation } from 'react-i18next';
-import { Users, AlertCircle, Eye, EyeOff, Loader2, CheckCircle, ShieldCheck } from 'lucide-react';
+import api from '../services/apiService';
+import AuthShell from '../components/AuthShell';
+import { Alert, Button, CodeField, Field, buttonClass } from '../components/ui';
 import { isValidSaudiId, sanitizeSaudiId } from '../utils/validation';
 
 const Register: React.FC = () => {
@@ -21,10 +23,8 @@ const Register: React.FC = () => {
     const [studentId, setStudentId] = useState<string | null>(null);
     const [mockOtp, setMockOtp] = useState<string>('');
 
-    const [showPassword, setShowPassword] = useState<boolean>(false);
     const [error, setError] = useState<string>('');
     const { registerRequest, registerVerify, loading } = useAuth();
-    const navigate = useNavigate();
     const { t } = useTranslation();
 
     const handleRequestOTP = async (e: React.FormEvent) => {
@@ -49,7 +49,7 @@ const Register: React.FC = () => {
         }
 
         if (!isValidSaudiId(formData.nationalId)) {
-            setError('رقم الهوية الوطنية غير صحيح، يجب أن يتكون من 10 أرقام ويبدأ بـ 1 (للسعوديين) أو 2 (للمقيمين).');
+            setError(t('common.invalidNationalId'));
             return;
         }
 
@@ -107,247 +107,75 @@ const Register: React.FC = () => {
         }
     };
 
+    const fillSample = async () => {
+        setError('');
+        try {
+            const { data } = await api.post('/demo/unlinked-student');
+            const id = Date.now().toString().slice(-8);
+            setFormData({
+                name: t('demo.sampleParent'), username: `visitor_${id}`, email: `visitor_${id}@example.com`,
+                password: 'Aa1234', phone: `05${id}`, nationalId: data.nationalId, dob: data.dob,
+            });
+        } catch {
+            setError(t('register.errors.networkError'));
+        }
+    };
+
+    const field = (key: keyof typeof formData) => ({
+        value: formData[key],
+        onChange: (e: React.ChangeEvent<HTMLInputElement>) => setFormData({ ...formData, [key]: e.target.value }),
+        required: true,
+    });
+
+    if (step === 2) {
+        return (
+            <AuthShell
+                title={t('register.otpTitle')}
+                subtitle={<>{t('register.otpSubtitle')} {t('register.otpSent')} <bdi dir="ltr" className="font-medium text-slate-900">{formData.phone}</bdi></>}
+            >
+                <form onSubmit={handleVerifyOTP} className="space-y-5">
+                    <CodeField label={t('common.verificationCode')} value={otp} onChange={setOtp} demoCode={mockOtp} />
+                    {error && <Alert>{error}</Alert>}
+                    <Button type="submit" loading={loading} disabled={otp.length !== 6} className="w-full min-h-12">{loading ? t('register.activating') : t('register.confirmAccount')}</Button>
+                    <Button variant="ghost" className="w-full" onClick={() => { setStep(1); setError(''); }}>{t('register.editData')}</Button>
+                </form>
+            </AuthShell>
+        );
+    }
 
     return (
-        <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 relative overflow-hidden py-12 px-4">
-            <div className="bg-white p-8 sm:p-10 rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.04)] w-full max-w-lg relative z-10 border border-gray-100">
-
-                {step === 1 ? (
-                    <>
-                        <div className="text-center mb-8">
-                            <div className="w-16 h-16 bg-primary-50 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-sm">
-                                <Users size={30} strokeWidth={1.75} className="text-primary-500" />
-                            </div>
-                            <h2 className="text-2xl font-bold text-gray-800 mb-2">{t('register.title')}</h2>
-                            <p className="text-gray-500 font-medium text-sm">{t('register.subtitle')}</p>
-                        </div>
-
-                        <form onSubmit={handleRequestOTP} className="space-y-6">
-
-                            <div className="space-y-4">
-                                <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider border-b pb-2">{t('register.parentSection')}</h3>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div className="space-y-1.5">
-                                        <label className="block text-gray-700 font-bold text-sm px-1">{t('register.fullName')}</label>
-                                        <input
-                                            type="text"
-                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
-                                            value={formData.name}
-                                            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="space-y-1.5">
-                                        <label className="block text-gray-700 font-bold text-sm px-1">{t('common.username')}</label>
-                                        <input
-                                            type="text"
-                                            placeholder="user_name"
-                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all placeholder-gray-400 text-left"
-                                            dir="ltr"
-                                            value={formData.username}
-                                            onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                                            required
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div className="space-y-1.5">
-                                        <label className="block text-gray-700 font-bold text-sm px-1">{t('common.email')}</label>
-                                        <input
-                                            type="email"
-                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all text-left"
-                                            dir="ltr"
-                                            value={formData.email}
-                                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="space-y-1.5">
-                                        <label className="block text-gray-700 font-bold text-sm px-1">{t('common.phone')}</label>
-                                        <input
-                                            type="tel"
-                                            placeholder="05xxxxxxxx"
-                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-sans placeholder-gray-400 text-left"
-                                            dir="ltr"
-                                            value={formData.phone}
-                                            onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                                            required
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="space-y-1.5">
-                                    <label className="block text-gray-700 font-bold text-sm px-1">{t('common.password')}</label>
-                                    <div className="relative">
-                                        <input
-                                            type={showPassword ? "text" : "password"}
-                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all placeholder-gray-400 text-left pl-12"
-                                            dir="ltr"
-                                            value={formData.password}
-                                            onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                                            required
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => setShowPassword(!showPassword)}
-                                            className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors focus:outline-none"
-                                        >
-                                            {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="space-y-4 pt-2">
-                                <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider border-b pb-2">{t('register.studentSection')}</h3>
-
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                    <div className="space-y-1.5">
-                                        <label className="block text-gray-700 font-bold text-sm px-1">
-                                            {t('register.nationalId')} <span className="text-xs font-normal text-gray-400">(10 أرقام)</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            inputMode="numeric"
-                                            maxLength={10}
-                                            placeholder="10xxxxxxxx"
-                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all font-mono text-left tracking-wider"
-                                            dir="ltr"
-                                            value={formData.nationalId}
-                                            onChange={(e) => setFormData({ ...formData, nationalId: sanitizeSaudiId(e.target.value) })}
-                                            required
-                                        />
-                                    </div>
-
-                                    <div className="space-y-1.5">
-                                        <label className="block text-gray-700 font-bold text-sm px-1">{t('register.dob')}</label>
-                                        <input
-                                            type="date"
-                                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all"
-                                            value={formData.dob}
-                                            onChange={(e) => setFormData({ ...formData, dob: e.target.value })}
-                                            required
-                                        />
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div className="pt-4">
-                                <button
-                                    type="submit"
-                                    disabled={loading}
-                                    className={`w-full bg-primary-500 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg flex justify-center items-center gap-2 ${loading
-                                        ? 'opacity-70 cursor-not-allowed shadow-none'
-                                        : 'hover:bg-primary-600 shadow-primary-500/30 transform hover:-translate-y-0.5'
-                                        }`}
-                                >
-                                    {loading && <Loader2 size={20} className="animate-spin" />}
-                                    <span>{loading ? t('register.matching') : t('register.matchingData')}</span>
-                                </button>
-                            </div>
-
-                            <div className="text-center pt-4 mt-4 border-t border-gray-100">
-                                <p className="text-base text-gray-600">
-                                    <button
-                                        type="button"
-                                        onClick={() => navigate('/login')}
-                                        className="font-bold text-gray-500 hover:text-gray-800 transition-colors flex items-center justify-center gap-2 mx-auto"
-                                    >
-                                        <span>{t('register.backToLogin')}</span>
-                                        <span>→</span>
-                                    </button>
-                                </p>
-                            </div>
-                        </form>
-                    </>
-                ) : (
-                    <div className="text-center animate-fade-in-up">
-                        <div className="w-20 h-20 bg-green-50 rounded-full flex items-center justify-center mx-auto mb-6 shadow-sm border border-green-100">
-                            <ShieldCheck size={40} strokeWidth={1.5} className="text-green-500" />
-                        </div>
-                        <h2 className="text-2xl font-bold text-gray-800 mb-3">{t('register.otpTitle')}</h2>
-                        <p className="text-gray-600 text-sm mb-6 leading-relaxed">
-                            {t('register.otpSubtitle')} <br />
-                            {t('register.otpSent')} <span className="font-bold text-gray-800" dir="ltr">{formData.phone}</span>
-                        </p>
-
-                        <form onSubmit={handleVerifyOTP} className="space-y-6">
-                            {mockOtp && (
-                                <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-3.5 text-sm text-amber-900 flex items-center justify-between shadow-xs">
-                                    <div className="flex items-center gap-2">
-                                        <ShieldCheck size={16} className="text-amber-700 shrink-0" />
-                                        <span>رمز التحقق للاختبار: <strong className="font-mono text-base font-bold text-amber-950 tracking-widest">{mockOtp}</strong></span>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => setOtp(mockOtp)}
-                                        className="text-xs bg-amber-200 hover:bg-amber-300 text-amber-900 font-bold px-3 py-1.5 rounded-lg transition-colors shadow-xs cursor-pointer"
-                                    >
-                                        تعبئة الرمز
-                                    </button>
-                                </div>
-                            )}
-
-                            <div className="flex justify-center">
-                                <input
-                                    type="text"
-                                    maxLength={6}
-                                    className="w-48 text-center text-3xl tracking-widest px-4 py-4 bg-gray-50 border-2 border-gray-200 rounded-2xl focus:outline-none focus:ring-0 focus:border-green-500 transition-all font-mono"
-                                    placeholder="------"
-                                    dir="ltr"
-                                    value={otp}
-                                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                                    autoFocus
-                                    required
-                                />
-                            </div>
-
-                            <button
-                                type="submit"
-                                disabled={loading || otp.length !== 6}
-                                className={`w-full bg-green-500 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg flex justify-center items-center gap-2 mt-4 ${(loading || otp.length !== 6)
-                                    ? 'opacity-70 cursor-not-allowed shadow-none'
-                                    : 'hover:bg-green-600 shadow-green-500/30 transform hover:-translate-y-0.5'
-                                    }`}
-                            >
-                                {loading ? (
-                                    <Loader2 size={20} className="animate-spin" />
-                                ) : (
-                                    <CheckCircle size={20} />
-                                )}
-                                <span>{loading ? t('register.activating') : t('register.confirmAccount')}</span>
-                            </button>
-
-                            <div className="pt-4">
-                                <button
-                                    type="button"
-                                    onClick={() => setStep(1)}
-                                    className="text-sm font-bold text-gray-500 hover:text-gray-700 transition-colors"
-                                >
-                                    {t('register.editData')}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                )}
-
-                {error && (
-                    <div className="mt-6 p-4 bg-red-50 border border-red-100 rounded-xl animate-shake">
-                        <p className="text-sm text-red-700 flex items-start gap-2">
-                            <AlertCircle size={16} strokeWidth={2} className="text-red-500 mt-0.5 shrink-0" />
-                            <span className="font-semibold">{error}</span>
-                        </p>
-                    </div>
-                )}
-
-            </div>
-        </div>
+        <AuthShell title={t('register.title')} subtitle={t('register.subtitle')}>
+            <form onSubmit={handleRequestOTP} className="space-y-8">
+                {import.meta.env.VITE_DEMO_MODE === 'true' && <Button variant="secondary" className="w-full" onClick={fillSample}>{t('demo.fillSample')}</Button>}
+                <fieldset className="grid sm:grid-cols-2 gap-4">
+                    <legend className="mb-4 font-medium">{t('register.parentSection')}</legend>
+                    <Field label={t('register.fullName')} autoComplete="name" {...field('name')} />
+                    <Field label={t('common.username')} autoComplete="username" autoCapitalize="none" dir="ltr" placeholder="user_name" {...field('username')} />
+                    <Field label={t('common.email')} type="email" autoComplete="email" dir="ltr" {...field('email')} />
+                    <Field label={t('common.phone')} type="tel" autoComplete="tel" dir="ltr" placeholder="05xxxxxxxx" {...field('phone')} />
+                    <Field label={t('common.password')} type="password" autoComplete="new-password" className="sm:col-span-2" {...field('password')} />
+                </fieldset>
+                <fieldset className="grid sm:grid-cols-2 gap-4">
+                    <legend className="mb-4 font-medium">{t('register.studentSection')}</legend>
+                    <Field
+                        label={t('register.nationalId')}
+                        hint={t('common.tenDigits')}
+                        inputMode="numeric"
+                        maxLength={10}
+                        dir="ltr"
+                        {...field('nationalId')}
+                        onChange={(e) => setFormData({ ...formData, nationalId: sanitizeSaudiId(e.target.value) })}
+                    />
+                    <Field label={t('register.dob')} type="date" {...field('dob')} />
+                </fieldset>
+                {error && <Alert>{error}</Alert>}
+                <div className="space-y-2">
+                    <Button type="submit" loading={loading} className="w-full min-h-12">{loading ? t('register.matching') : t('register.matchingData')}</Button>
+                    <Link to="/login" className={buttonClass('ghost', 'w-full')}>{t('register.backToLogin')}</Link>
+                </div>
+            </form>
+        </AuthShell>
     );
 };
 
 export default Register;
-

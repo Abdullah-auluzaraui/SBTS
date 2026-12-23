@@ -1,7 +1,8 @@
 import Bus from '../models/Bus';
 import Student from '../models/Student';
-import Trip from '../models/Trip';
+import Trip, { ITrip } from '../models/Trip';
 import Attendance from '../models/Attendance';
+import Notification from '../models/Notification';
 import NotificationService from '../utils/NotificationService';
 import * as ProximityEngine from '../utils/ProximityEngine';
 import { getIO } from '../utils/socket';
@@ -98,18 +99,19 @@ export class TripService {
       bus: bus._id,
       school: schoolId,
       startedAt: { $gte: start, $lte: end }
-    }).select('tripType status routePath startedAt').lean();
+    }).select('tripType status routePath startedAt simIndex').lean();
 
     const result: Record<'to_school' | 'to_home', {
       status: string;
       tripId: mongoose.Types.ObjectId;
       routePath: Array<{ lat: number; lng: number }>;
       startedAt: Date;
+      simIndex: number;
     } | null> = { to_school: null, to_home: null };
     for (const trip of trips) {
       const key = (trip.tripType || 'to_school') as 'to_school' | 'to_home';
       if (!result[key] || new Date(trip.startedAt) > new Date(result[key]!.startedAt)) {
-        result[key] = { status: trip.status, tripId: trip._id, routePath: trip.routePath as Array<{ lat: number; lng: number }>, startedAt: trip.startedAt };
+        result[key] = { status: trip.status, tripId: trip._id, routePath: trip.routePath as Array<{ lat: number; lng: number }>, startedAt: trip.startedAt, simIndex: trip.simIndex };
       }
     }
 
@@ -157,6 +159,11 @@ export class TripService {
       };
     }
 
+    await Trip.updateMany(
+      { bus: bus._id, status: 'active', startedAt: { $lt: start } },
+      { status: 'completed', completedAt: new Date() }
+    );
+
     const trip = await Trip.create({
       school: schoolId,
       bus: bus._id,
@@ -188,6 +195,50 @@ export class TripService {
     };
   }
 
+  /** Students the driver still owes an answer: nothing recorded in the morning, or still on the bus on the way home. */
+  static async unresolvedStudents(trip: ITrip) {
+    const { start, end } = todayWindow();
+    const [students, events] = await Promise.all([
+      Student.find({ assignedBus: trip.bus, school: trip.school }).select('location'),
+      Attendance.find({
+        bus: trip.bus,
+        // Rows saved before trips had a direction belong to the morning
+        tripType: trip.tripType === 'to_home' ? 'to_home' : { $in: ['to_school', null] },
+        timestamp: { $gte: start, $lte: end }
+      }).select('student event').lean()
+    ]);
+    const having = (test: (event: string) => boolean) => new Set(events.filter(e => test(e.event)).map(e => String(e.student)));
+    if (trip.tripType !== 'to_home') {
+      const answered = having(() => true);
+      return students.filter(s => !answered.has(String(s._id)));
+    }
+    const onBus = having(event => event === 'boarding');
+    const left = having(event => event !== 'boarding');
+    return students.filter(s => onBus.has(String(s._id)) && !left.has(String(s._id)));
+  }
+
+  /** Demo visitors share one bus, so a finished trip can be run again. A new morning also clears the return. */
+  static async restartDemoTrip(schoolId: string, driverId: string, tripType: string) {
+    if (process.env.DEMO_MODE !== 'true') {
+      throw new AppError(403, 'DEMO_DISABLED');
+    }
+    if (!['to_school', 'to_home'].includes(tripType)) {
+      throw new AppError(400, 'INVALID_INPUT', 'tripType مطلوب (to_school أو to_home)');
+    }
+    const bus = await Bus.findOne({ driver: driverId, isActive: true, school: schoolId }).select('_id');
+    if (!bus) {
+      throw new AppError(404, 'NOT_FOUND', 'لا توجد حافلة مخصصة لهذا السائق');
+    }
+    const { start, end } = todayWindow();
+    // Another visitor may already be driving it again
+    if (await Trip.exists({ bus: bus._id, status: 'active', startedAt: { $gte: start, $lte: end } })) return;
+    const direction = tripType === 'to_home' ? { tripType: 'to_home' as const } : {};
+    await Promise.all([
+      Trip.deleteMany({ bus: bus._id, startedAt: { $gte: start, $lte: end }, ...direction }),
+      Attendance.deleteMany({ bus: bus._id, timestamp: { $gte: start, $lte: end }, ...direction })
+    ]);
+  }
+
   static async endTrip(schoolId: string, driverId: string, requestedTripType?: string) {
     let completedSchoolArrivalStudents: Array<{
       studentId: mongoose.Types.ObjectId;
@@ -200,7 +251,7 @@ export class TripService {
       throw new AppError(404, 'NOT_FOUND', 'لا توجد حافلة مخصصة لهذا السائق');
     }
 
-    const tripQuery: Record<string, unknown> = { bus: bus._id, status: 'active', school: schoolId };
+    const tripQuery: Record<string, unknown> = { bus: bus._id, status: 'active', school: schoolId, startedAt: { $gte: todayWindow().start } };
     if (requestedTripType && ['to_school', 'to_home'].includes(requestedTripType)) {
       tripQuery.tripType = requestedTripType;
     }
@@ -208,6 +259,11 @@ export class TripService {
     const trip = await Trip.findOne(tripQuery);
     if (!trip) {
       return { success: true, message: 'لا توجد رحلة نشطة — تم التعامل كمنتهية' };
+    }
+
+    const unresolved = await this.unresolvedStudents(trip);
+    if (unresolved.length > 0) {
+      throw new AppError(409, 'STUDENTS_UNRESOLVED', `لا يمكن إنهاء الرحلة: ${unresolved.length} طالب لم تُسجَّل حالتهم.`);
     }
 
     if (trip.tripType === 'to_school') {
@@ -363,19 +419,23 @@ export class TripService {
       }
     };
 
-    const attendance = await Attendance.findOneAndUpdate(filter, update, {
+    const result = await Attendance.findOneAndUpdate(filter, update, {
       upsert: true,
       returnDocument: 'after',
-      setDefaultsOnInsert: true
+      setDefaultsOnInsert: true,
+      includeResultMetadata: true
     });
+    const attendance = result.value;
+    // The parent already heard about this one
+    if (result.lastErrorObject?.updatedExisting) return attendance;
 
     try {
-      const io = getIO();
-      io.to(`admin_${schoolId}`).emit('student:status', {
+      getIO().to([`admin_${schoolId}`, `driver_${driverId}`]).emit('student:status', {
         busId: String(bus._id),
         studentId: String(student._id),
         event,
-        tripType
+        tripType,
+        recordedBy
       });
     } catch (_) { }
 
@@ -417,17 +477,30 @@ export class TripService {
       throw new AppError(400, 'INVALID_INPUT', 'إحداثيات غير صالحة');
     }
 
-    const bus = await Bus.findOne({ driver: driverId, isActive: true, school: schoolId })
-      .select('_id');
+    const trip = await this.driverTrip(schoolId, driverId);
+    return this.moveBus(trip, lat, lng);
+  }
+
+  /** The bus's running trip today; one abandoned on an earlier day never counts. */
+  static activeTrip(busId: unknown) {
+    return Trip.findOne({ bus: busId as mongoose.Types.ObjectId, status: 'active', startedAt: { $gte: todayWindow().start } }).sort({ startedAt: -1 });
+  }
+
+  static async driverTrip(schoolId: string, driverId: string) {
+    const bus = await Bus.findOne({ driver: driverId, isActive: true, school: schoolId }).select('_id');
     if (!bus) {
       throw new AppError(404, 'NOT_FOUND', 'لا توجد حافلة مرتبطة بهذا السائق');
     }
-
-    const trip = await Trip.findOne({ bus: bus._id, status: 'active' });
+    const trip = await this.activeTrip(bus._id);
     if (!trip) {
       throw new AppError(404, 'NOT_FOUND', 'لا توجد رحلة نشطة');
     }
+    return trip;
+  }
 
+  /** Saves the trip with its new position and tells everyone who watches this bus. */
+  static async moveBus(trip: ITrip, lat: number, lng: number) {
+    const schoolId = String(trip.school);
     const prevLocation = trip.lastLocation?.lat != null
       ? { lat: trip.lastLocation.lat, lng: trip.lastLocation.lng, updatedAt: trip.lastLocation.updatedAt }
       : null;
@@ -437,7 +510,7 @@ export class TripService {
 
     const nextTargetId = await ProximityEngine.resolveNextTarget(
       { lat, lng }, 
-      bus._id, 
+      trip.bus, 
       schoolId, 
       trip.tripType || 'to_school', 
       trip.currentTarget
@@ -449,11 +522,11 @@ export class TripService {
 
     await trip.save();
 
-    const students = await Student.find({ assignedBus: bus._id, school: schoolId })
+    const students = await Student.find({ assignedBus: trip.bus, school: schoolId })
       .select('parentId').lean();
 
     const io = getIO();
-    const payload = { busId: String(bus._id), lat, lng };
+    const payload = { busId: String(trip.bus), lat, lng };
     const seen = new Set();
     students.forEach(s => {
       if (s.parentId) {
@@ -471,7 +544,7 @@ export class TripService {
       ProximityEngine.evaluate(
         { lat, lng, updatedAt: trip.lastLocation!.updatedAt as Date }, 
         prevLocation as { lat: number; lng: number; updatedAt: Date } | null,
-        bus._id, 
+        trip.bus, 
         trip._id, 
         schoolId, 
         trip.tripType || 'to_school'
@@ -486,15 +559,7 @@ export class TripService {
       throw new AppError(400, 'INVALID_INPUT', 'معرف الطالب مطلوب');
     }
 
-    const bus = await Bus.findOne({ driver: driverId, isActive: true, school: schoolId });
-    if (!bus) {
-      throw new AppError(404, 'NOT_FOUND', 'الحافلة غير موجودة');
-    }
-
-    const trip = await Trip.findOne({ bus: bus._id, status: 'active' });
-    if (!trip) {
-      throw new AppError(404, 'NOT_FOUND', 'لا توجد رحلة نشطة');
-    }
+    const trip = await this.driverTrip(schoolId, driverId);
 
     trip.currentTarget = { studentId: new mongoose.Types.ObjectId(studentId), setBy: 'driver', setAt: new Date() };
     await trip.save();
@@ -506,8 +571,9 @@ export class TripService {
     studentId: string;
     busId: string;
     tripType: string;
+    event?: string;
   }) {
-    const { studentId, busId, tripType } = payload;
+    const { studentId, busId, tripType, event = 'no_board' } = payload;
 
     if (!studentId || !busId || !tripType) {
       throw new AppError(400, 'INVALID_INPUT', 'بيانات غير مكتملة لإلغاء الحالة');
@@ -520,18 +586,36 @@ export class TripService {
 
     const { start, end } = todayWindow();
 
-    const result = await Attendance.deleteOne({
+    if (await Trip.exists({ bus: bus._id, tripType: tripType as 'to_school' | 'to_home', status: 'completed', startedAt: { $gte: start, $lte: end } })) {
+      throw new AppError(400, 'TRIP_ALREADY_COMPLETED', 'انتهت الرحلة، ولا يمكن تعديل حالاتها.');
+    }
+
+    const removed = await Attendance.findOneAndDelete({
       school: schoolId,
       bus: bus._id,
       student: studentId,
-      tripType,
-      event: 'no_board',
+      tripType: tripType as 'to_school' | 'to_home',
+      event: String(event) as 'no_board',
       timestamp: { $gte: start, $lte: end }
     });
 
-    if (result.deletedCount === 0) {
-      throw new AppError(404, 'NOT_FOUND', 'لم يتم العثور على سجل عدم الصعود لهذا الطالب اليوم');
+    if (!removed) {
+      throw new AppError(404, 'NOT_FOUND', 'لا يوجد سجل بهذه الحالة لهذا الطالب اليوم');
     }
+
+    // The parent must not keep reading news that turned out wrong
+    await Notification.deleteMany({
+      'payload.studentId': removed.student,
+      'payload.event': removed.event,
+      'payload.tripType': removed.tripType,
+      createdAt: { $gte: start }
+    });
+    const student = await Student.findById(removed.student).select('parentId').lean();
+    try {
+      const io = getIO();
+      if (student?.parentId) io.to(`parent_${student.parentId}`).emit('attendance:undone');
+      io.to(`admin_${schoolId}`).emit('student:status', { busId: String(bus._id), studentId: String(removed.student), event: null, tripType });
+    } catch (_) { }
 
     return true;
   }
