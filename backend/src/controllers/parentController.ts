@@ -15,7 +15,7 @@ export const requestLinking = async (req: Request, res: Response, next: NextFunc
     res.json({
       success: true,
       message: 'تم إرسال رمز التحقق إلى جوالك',
-      studentId: result.studentId
+      ...result
     });
   } catch (err) {
     next(err);

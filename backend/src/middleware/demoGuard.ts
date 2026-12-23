@@ -3,6 +3,9 @@ import User from '../models/User';
 
 const PROTECTED_USERNAMES = ['superadmin', 's_admin', 'driver01', 'driver02', 'parent001', 'parent002'];
 
+/** The reset in progress, if any. Requests wait for it, so nobody is signed out while the accounts are rebuilt. */
+export const demoReset: { current: Promise<unknown> | null } = { current: null };
+
 export const demoGuard = async (req: Request, res: Response, next: NextFunction): Promise<void | Response> => {
   // Active in demo mode
   const isDemo = process.env.DEMO_MODE === 'true';
@@ -10,6 +13,8 @@ export const demoGuard = async (req: Request, res: Response, next: NextFunction)
 
   const method = req.method.toUpperCase();
   const path = req.path.toLowerCase();
+
+  if (demoReset.current && !path.endsWith('/demo/reset')) await demoReset.current.catch(() => {});
 
   const pathParts = req.path.split('/').filter(Boolean);
   const lastSegment = pathParts[pathParts.length - 1];

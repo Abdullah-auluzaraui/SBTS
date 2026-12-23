@@ -21,6 +21,7 @@ import { errorHandler } from './middleware/errorHandler';
 
 const app = express();
 
+app.set('trust proxy', 1); // Render puts one proxy in front; without this every visitor shares its IP
 app.use(express.json());
 app.use(cors());
 app.use(helmet());

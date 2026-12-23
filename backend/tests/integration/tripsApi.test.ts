@@ -152,6 +152,19 @@ describe('Integration: Trips & Driver API (مسارات الرحلات والح�
           tripType: 'to_school'
         });
 
+      // الطالب بلا حالة: الإنهاء مرفوض
+      const refused = await request(app)
+        .post('/api/driver/trip/end')
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ tripType: 'to_school' });
+      expect(refused.status).toBe(409);
+      expect(refused.body.errorCode).toBe('STUDENTS_UNRESOLVED');
+
+      await request(app)
+        .post('/api/driver/attendance/manual')
+        .set('Authorization', `Bearer ${driverToken}`)
+        .send({ studentId: student._id.toString(), busId: bus._id.toString(), event: 'boarding', tripType: 'to_school' });
+
       // ثانياً إنهاء الرحلة
       const res = await request(app)
         .post('/api/driver/trip/end')

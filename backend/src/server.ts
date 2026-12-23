@@ -93,6 +93,8 @@ io.on('connection', async (socket: Socket) => {
 
   if (socket.userRole === 'parent') {
     socket.join(`parent_${socket.userId}`);
+  } else if (socket.userRole === 'driver') {
+    socket.join(`driver_${socket.userId}`);
   } else if (socket.userRole === 'schooladmin') {
     try {
       const user = await User.findById(socket.userId).select('school').lean();

@@ -63,3 +63,16 @@ export function calculateSpeedKmH(pos1: GPSPosition, pos2: GPSPosition): number 
   return distanceKm / timeDiffHours;
 }
 
+
+interface LatLng { lat: number; lng: number }
+
+/** Shortest distance in metres from a point to the segment A→B. Flat projection, accurate below ~10 km. */
+export function distanceToSegment(p: LatLng, a: LatLng, b: LatLng): number {
+  const metresPerDegree = (Math.PI / 180) * EARTH_RADIUS_M;
+  const cosLat = Math.cos((p.lat * Math.PI) / 180);
+  const ax = (a.lng - p.lng) * cosLat * metresPerDegree, ay = (a.lat - p.lat) * metresPerDegree;
+  const dx = (b.lng - a.lng) * cosLat * metresPerDegree, dy = (b.lat - a.lat) * metresPerDegree;
+  const lenSq = dx * dx + dy * dy;
+  const t = lenSq === 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
+  return Math.hypot(ax + t * dx, ay + t * dy);
+}

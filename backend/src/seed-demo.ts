@@ -3,6 +3,7 @@ if (process.env.OVERRIDE_DNS === 'true') {
   dns.setServers(['1.1.1.1', '8.8.8.8']);
 }
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import dotenv from 'dotenv';
@@ -22,8 +23,16 @@ import User from './models/User';
 import Student from './models/Student';
 import Bus from './models/Bus';
 import Invitation from './models/Invitation';
-import { encrypt } from './utils/crypto';
+import Trip from './models/Trip';
+import Attendance from './models/Attendance';
+import Notification from './models/Notification';
+import OTP from './models/OTP';
+import Route from './models/Route';
+import { decrypt, encrypt } from './utils/crypto';
 import { assertDemoDatabase } from './config/security';
+
+// The same record keeps the same id on every seed, so open sessions survive a reset
+const idFor = (key: string) => new mongoose.Types.ObjectId(crypto.createHash('md5').update(key).digest('hex').slice(0, 24));
 
 // ── Saudi Phone Number Generator ───────────────────────────────────────
 function generateSaudiPhone(): string {
@@ -243,9 +252,14 @@ const seed = async () => {
         { username: { $regex: /^(admin_|driver_|parent)/ } }
       ]
     }),
-    Student.deleteMany({ studentId: { $regex: /^S26/ } }),
+    Student.deleteMany({}),
     Invitation.deleteMany({}),
-    School.deleteMany({})
+    School.deleteMany({}),
+    Trip.deleteMany({}),
+    Attendance.deleteMany({}),
+    Notification.deleteMany({}),
+    OTP.deleteMany({}),
+    Route.deleteMany({})
   ]);
   console.log(
     `🗑️   Cleared: ${delBuses.deletedCount} buses, ` +
@@ -259,6 +273,7 @@ const seed = async () => {
   // 3. Create primary demo school (SCH-0001)
   console.log('🏫  Creating primary demo school (SCH-0001)...');
   const school = await School.create({
+    _id: idFor('SCH-0001'),
     name: 'مدرسة الشفا النموذجية',
     schoolId: 'SCH-0001',
     contact: {
@@ -312,6 +327,7 @@ const seed = async () => {
 
   const createdExtraSchools = await School.insertMany(
     DEMO_EXTRA_SCHOOLS.map((s, idx) => ({
+      _id: idFor(s.schoolId),
       name: s.name,
       schoolId: s.schoolId,
       contact: { email: s.email, phone: s.phone },
@@ -339,6 +355,7 @@ const seed = async () => {
 
     if (isAccepted && config.adminUser) {
       extraAdminUsers.push({
+        _id: idFor(config.adminUser),
         username: config.adminUser,
         name: config.adminName || config.name,
         email: config.email,
@@ -363,6 +380,7 @@ const seed = async () => {
 
   // Create Super Administrator (superadmin)
   const superAdmin = await User.create({
+    _id: idFor('superadmin'),
     username: 'superadmin',
     email: 'superadmin@sbts.edu',
     password: sharedHash,
@@ -386,6 +404,7 @@ const seed = async () => {
 
   const drivers = await User.create(
     driverRecords.map(d => ({
+      _id: idFor(d.username),
       ...d,
       password: sharedHash,
         isDemoAccount: true,
@@ -399,11 +418,11 @@ const seed = async () => {
 
   // 6. Create 5 buses (capacity 20)
   const buses = await Bus.create([
-    { busId: 'BUS-001', driver: drivers[0]._id, school: school._id, capacity: 20, isActive: true },
-    { busId: 'BUS-002', driver: drivers[1]._id, school: school._id, capacity: 20, isActive: true },
-    { busId: 'BUS-003', driver: drivers[2]._id, school: school._id, capacity: 20, isActive: true },
-    { busId: 'BUS-004', driver: drivers[3]._id, school: school._id, capacity: 20, isActive: true },
-    { busId: 'BUS-005', driver: drivers[4]._id, school: school._id, capacity: 20, isActive: true },
+    { _id: idFor('BUS-001'), busId: 'BUS-001', driver: drivers[0]._id, school: school._id, capacity: 20, isActive: true },
+    { _id: idFor('BUS-002'), busId: 'BUS-002', driver: drivers[1]._id, school: school._id, capacity: 20, isActive: true },
+    { _id: idFor('BUS-003'), busId: 'BUS-003', driver: drivers[2]._id, school: school._id, capacity: 20, isActive: true },
+    { _id: idFor('BUS-004'), busId: 'BUS-004', driver: drivers[3]._id, school: school._id, capacity: 20, isActive: true },
+    { _id: idFor('BUS-005'), busId: 'BUS-005', driver: drivers[4]._id, school: school._id, capacity: 20, isActive: true },
   ]);
   console.log(`✅  Created ${buses.length} buses (capacity: 20 seats each)`);
 
@@ -412,6 +431,7 @@ const seed = async () => {
     Array.from({ length: 100 }, (_, i) => {
       const n = String(i + 1).padStart(3, '0');
       return {
+        _id: idFor(`parent${n}`),
         username: `parent${n}`,
         email: `parent${n}@sbts.com`,
         password: sharedHash,
@@ -428,6 +448,7 @@ const seed = async () => {
 
   // Create school administrator (s-admin)
   const schoolAdmin = await User.create({
+    _id: idFor('s_admin'),
     username: 's_admin',
     email: 'admin@sbts.com',
     password: sharedHash,
@@ -449,6 +470,7 @@ const seed = async () => {
       const assignedBusId = buses[busIndex]._id;
 
       return {
+        _id: idFor(`S26${num}`),
         name: studentName(i),
         studentId: `S26${num}`,
         school: school._id,
@@ -492,8 +514,8 @@ const seed = async () => {
     for (let b = 1; b <= busCount; b++) {
       const busId = `BUS-${schoolCleanId}-${b}`;
       const driverUsername = `driver_${schoolCleanId}_${b}`.toLowerCase();
-      const driverObjId = new mongoose.Types.ObjectId();
-      const busObjId = new mongoose.Types.ObjectId();
+      const driverObjId = idFor(driverUsername);
+      const busObjId = idFor(busId);
 
       const dNameIdx = (schIdx * 4 + b) % FIRST_NAMES.length;
       const dFamIdx = (schIdx * 3 + b) % FAMILY_NAMES.length;
@@ -536,6 +558,7 @@ const seed = async () => {
         const stLat = baseLat + Math.sin(angle) * distance;
 
         extraStudentsDocs.push({
+          _id: idFor(`S26${sNum}`),
           name: stName,
           studentId: `S26${sNum}`,
           school: sDoc._id,
@@ -600,6 +623,27 @@ const seed = async () => {
 };
 
 export const runSeed = seed;
+
+/** ID and birth date of a primary-school child without a parent; adds one when every child is taken. */
+export const unlinkedStudent = async () => {
+  const school = idFor('SCH-0001');
+  let student = await Student.findOne({ school, parentId: null, previousParentId: null, isActive: true });
+  if (!student) {
+    const serial = crypto.randomInt(1e7, 1e8);
+    const name = studentName(serial);
+    student = await Student.create({
+      name,
+      normalizedName: name,
+      studentId: `S269${serial}`,
+      school,
+      nationalId: encrypt(`19${serial}`),
+      dob: studentDob(serial),
+      location: { type: 'Point', coordinates: [46.6965, 24.5545] },
+      nfcTagId: generateNfcTag()
+    });
+  }
+  return { nationalId: decrypt(student.nationalId), dob: student.dob.toISOString().slice(0, 10) };
+};
 
 // Run directly if called from command line
 if (require.main === module) {

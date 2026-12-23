@@ -27,9 +27,25 @@ export const registerVerify = async (req: Request, res: Response, next: NextFunc
   }
 };
 
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILED_LOGINS = 10;
+// shortcut: failures are counted in this process, move them to the database when the backend runs on more than one instance
+const failedLogins = new Map<string, { count: number; until: number }>();
+
 export const login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   try {
+    const now = Date.now();
+    for (const [k, v] of failedLogins) if (v.until < now) failedLogins.delete(k);
+    const key = `${req.ip}|${String(req.body?.username).toLowerCase()}`;
+    const failed = failedLogins.get(key) ?? { count: 0, until: now + LOGIN_WINDOW_MS };
+    if (failed.count >= MAX_FAILED_LOGINS) {
+      throw new AppError(429, 'RATE_LIMIT_EXCEEDED', 'محاولات كثيرة. انتظر 15 دقيقة ثم حاول مجدداً.');
+    }
+
+    // Counted before the check, so parallel guesses cannot slip past the limit
+    failedLogins.set(key, { ...failed, count: failed.count + 1 });
     const result = await AuthService.login(req.body);
+    failedLogins.delete(key);
     res.json({
       success: true,
       ...result

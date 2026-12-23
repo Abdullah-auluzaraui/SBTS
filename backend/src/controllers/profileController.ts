@@ -159,7 +159,7 @@ export const requestPhoneChange = async (req: Request, res: Response, next: Next
     res.json({
       success: true,
       message: 'تم إرسال رمز التحقق إلى الرقم الجديد',
-      mockOtp: otpCode
+      mockOtp: process.env.DEMO_MODE === 'true' ? otpCode : undefined
     });
   } catch (err) {
     next(err);
