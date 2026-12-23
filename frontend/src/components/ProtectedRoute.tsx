@@ -1,7 +1,6 @@
 import React from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth, UserRole } from '../context/AuthContext';
-import DashboardSkeleton from './DashboardSkeleton';
 
 interface ProtectedRouteProps {
   allowedRoles?: UserRole[];
@@ -15,12 +14,8 @@ const ROLE_HOME: Record<UserRole, string> = {
 };
 
 const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles }) => {
-  const { user, isAuthenticated, initialLoading } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const location = useLocation();
-
-  if (initialLoading) {
-    return <DashboardSkeleton />;
-  }
 
   // If the user is not logged in, redirect to /login
   if (!isAuthenticated) {

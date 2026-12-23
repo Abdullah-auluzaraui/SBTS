@@ -1,19 +1,17 @@
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Bus, AlertCircle, Eye, EyeOff, Loader2 } from 'lucide-react';
 import ForgotPasswordModal from '../components/ForgotPasswordModal';
-import LanguageSwitcher from '../components/LanguageSwitcher';
+import AuthShell from '../components/AuthShell';
+import { Alert, Button, Field } from '../components/ui';
 
 const Login = () => {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-    const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState('');
     const [showForgotModal, setShowForgotModal] = useState(false);
-    const { login, loading } = useAuth();
-    const navigate = useNavigate();
+    const { login, loading, sessionExpired } = useAuth();
     const { t } = useTranslation();
 
     const handleLogin = async (e: React.FormEvent) => {
@@ -28,6 +26,7 @@ const Login = () => {
                 INVALID_CREDENTIALS: t('auth.errors.invalidCredentials'),
                 USER_NOT_FOUND: t('auth.errors.invalidCredentials'),
                 ACCOUNT_INACTIVE: t('auth.errors.accountInactive'),
+                RATE_LIMIT_EXCEEDED: t('auth.errors.tooManyAttempts'),
                 NETWORK_ERROR: t('auth.errors.networkError'),
             };
             setError(errorMessages[errorKey] || (errObj.message && !errorMessages[errObj.message] ? errObj.message : t('auth.errors.loginFailed')));
@@ -35,111 +34,28 @@ const Login = () => {
     };
 
     return (
-        <>
-        <div className="flex flex-col items-center justify-center min-h-screen bg-gray-50 relative overflow-hidden py-10 px-4">
-            <div className="absolute top-4 right-4 z-20">
-                <LanguageSwitcher />
+        <AuthShell title={t('auth.welcome')} subtitle={t('auth.loginSubtitle')}>
+            <form onSubmit={handleLogin} className="space-y-5">
+                <Field label={t('auth.usernameLabel')} placeholder={t('auth.usernamePlaceholder')} autoComplete="username" autoCapitalize="none" value={username} onChange={(e) => setUsername(e.target.value)} required />
+                <Field
+                    label={t('auth.passwordLabel')}
+                    type="password"
+                    placeholder={t('auth.passwordPlaceholder')}
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                />
+                {error ? <Alert>{error}</Alert> : sessionExpired && <Alert tone="info">{t('auth.sessionExpired')}</Alert>}
+                <Button type="submit" loading={loading} className="w-full min-h-12">{loading ? t('auth.loggingIn') : t('auth.login')}</Button>
+            </form>
+            <div className="mt-4 flex flex-wrap justify-between gap-x-4">
+                <Link to="/register" className="inline-flex items-center min-h-11 text-sm font-medium text-primary-800 underline-offset-4 hover:underline">{t('auth.registerLink')}</Link>
+                <button type="button" onClick={() => setShowForgotModal(true)} className="min-h-11 text-sm text-slate-700 underline-offset-4 hover:underline">{t('auth.forgotPassword')}</button>
             </div>
-            <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.06)] w-full max-w-lg relative z-10 border border-gray-100">
-
-                <div className="text-center mb-8">
-                    <div className="w-20 h-20 bg-primary-50 rounded-2xl flex items-center justify-center mx-auto mb-4 shadow-sm">
-                        <Bus size={40} strokeWidth={1.75} className="text-primary-500" />
-                    </div>
-                    <h2 className="text-3xl font-extrabold text-slate-900 mb-2">
-                        {t('auth.welcome')}
-                    </h2>
-                    <p className="text-gray-500 font-medium">{t('auth.loginSubtitle')}</p>
-                </div>
-
-                <form onSubmit={handleLogin} className="space-y-5">
-                    <div className="space-y-1.5">
-                        <label className="block text-gray-700 font-bold text-sm px-1">{t('auth.usernameLabel')}</label>
-                        <input
-                            type="text"
-                            placeholder={t('auth.usernamePlaceholder')}
-                            className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all placeholder-gray-400"
-                            value={username}
-                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setUsername(e.target.value)}
-                            required
-                        />
-                    </div>
-
-                    <div className="space-y-1.5">
-                        <label className="block text-gray-700 font-bold text-sm px-1">{t('auth.passwordLabel')}</label>
-                        <div className="relative">
-                            <input
-                                type={showPassword ? "text" : "password"}
-                                placeholder={t('auth.passwordPlaceholder')}
-                                className="w-full px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-all placeholder-gray-400 pl-12"
-                                value={password}
-                                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
-                                required
-                            />
-                            <button
-                                type="button"
-                                onClick={() => setShowPassword(!showPassword)}
-                                className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors focus:outline-none"
-                            >
-                                {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
-                            </button>
-                        </div>
-                    </div>
-
-                    <div className="pt-4">
-                        <button
-                            type="submit"
-                            disabled={loading}
-                            className={`w-full bg-primary-500 text-white font-bold py-3.5 rounded-xl transition-all shadow-lg flex justify-center items-center gap-2 ${loading
-                                ? 'opacity-70 cursor-not-allowed shadow-none'
-                                : 'hover:bg-primary-600 shadow-primary-500/30 transform hover:-translate-y-0.5'
-                                }`}
-                        >
-                            {loading && <Loader2 size={20} className="animate-spin" />}
-                            <span>{loading ? t('auth.loggingIn') : t('auth.login')}</span>
-                        </button>
-                    </div>
-
-                    <div className="text-center pt-2">
-                        <button
-                            type="button"
-                            onClick={() => setShowForgotModal(true)}
-                            className="text-sm text-primary-600 hover:text-primary-700 font-bold hover:underline transition-colors"
-                        >
-                            {t('auth.forgotPassword')}
-                        </button>
-                    </div>
-
-                    <div className="text-center pt-4 mt-2 border-t border-gray-100">
-                        <p className="text-base text-gray-600">
-                            {t('auth.noAccount')}{' '}
-                            <button
-                                type="button"
-                                onClick={() => navigate('/register')}
-                                className="font-bold text-primary-600 hover:text-primary-700 hover:underline transition-colors"
-                            >
-                                {t('auth.registerLink')}
-                            </button>
-                        </p>
-                    </div>
-                </form>
-
-                {error && (
-                    <div className="mt-4 p-4 bg-red-50 border border-red-100 rounded-xl">
-                        <p className="text-sm text-red-700 flex items-start gap-2">
-                            <AlertCircle size={16} strokeWidth={2} className="text-red-500 mt-0.5 shrink-0" />
-                            <span className="font-semibold">{error}</span>
-                        </p>
-                    </div>
-                )}
-
-            </div>
-        </div>
-
-        {showForgotModal && <ForgotPasswordModal onClose={() => setShowForgotModal(false)} />}
-        </>
+            {showForgotModal && <ForgotPasswordModal onClose={() => setShowForgotModal(false)} />}
+        </AuthShell>
     );
 };
 
 export default Login;
-

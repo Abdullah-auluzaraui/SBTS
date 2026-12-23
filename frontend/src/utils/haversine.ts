@@ -1,34 +1,6 @@
 const R = 6371000; // Earth radius in metres
 
 /**
- * Shortest distance in metres from point P to segment A→B.
- * Uses equirectangular projection centred on P — accurate for distances < ~10 km.
- */
-export const pointToSegmentMeters = (
-  pLat: number, pLng: number,
-  aLat: number, aLng: number,
-  bLat: number, bLng: number
-): number => {
-  const toRad  = Math.PI / 180;
-  const cosLat = Math.cos(pLat * toRad);
-  const sx     = cosLat * toRad * R; // lng → metres
-  const sy     = toRad * R;          // lat → metres
-
-  const px = pLng * sx, py = pLat * sy;
-  const ax = aLng * sx, ay = aLat * sy;
-  const bx = bLng * sx, by = bLat * sy;
-
-  const dx = bx - ax, dy = by - ay;
-  const lenSq = dx * dx + dy * dy;
-
-  if (lenSq === 0) return Math.sqrt((px - ax) ** 2 + (py - ay) ** 2);
-
-  const t  = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
-  const cx = ax + t * dx, cy = ay + t * dy;
-  return Math.sqrt((px - cx) ** 2 + (py - cy) ** 2);
-};
-
-/**
  * Returns the great-circle distance in metres between two GPS points.
  * @param lat1 - Latitude of point 1 (degrees)
  * @param lng1 - Longitude of point 1 (degrees)

@@ -1,80 +1,46 @@
 import React, { useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Polyline, Tooltip, useMap } from 'react-leaflet';
+import { MapContainer, Marker, Polyline, Tooltip, useMap } from 'react-leaflet';
 import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { homeIcon, liveBusIcon, PAGE_DRAGGING, QuietTiles, RIYADH, ROUTE_COLOR, schoolIcon, smallHomeIcon } from './pins';
 
-// Fix default Leaflet icons
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-    iconRetinaUrl: 'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png',
-    iconUrl:       'https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png',
-    shadowUrl:     'https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png',
-});
+type LatLng = { lat: number; lng: number };
 
-// Map Marker Icons
-const schoolIcon = new L.Icon({
-    iconUrl:   'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
-    iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41]
-});
-
-const studentIcon = new L.Icon({
-    iconUrl:   'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
-    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/0.7.7/images/marker-shadow.png',
-    iconSize: [20, 33], iconAnchor: [10, 33], popupAnchor: [1, -28], shadowSize: [33, 33]
-});
-
-const busIcon = L.divIcon({
-    html: `
-      <div style="position:relative;width:42px;height:42px;display:flex;align-items:center;justify-content:center;">
-        <div style="position:absolute;inset:0;border-radius:9999px;background:rgba(59,130,246,0.25);animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></div>
-        <div style="position:relative;width:36px;height:36px;border-radius:9999px;background:#2563eb;color:#ffffff;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(37,99,235,0.45);border:2.5px solid #ffffff;">
-          <svg style="width:20px;height:20px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M8 6v6"></path>
-            <path d="M15 6v6"></path>
-            <path d="M2 12h19.6"></path>
-            <path d="M18 18h3s.5-1.7.8-2.8c.1-.4.2-.8.2-1.2 0-.4-.1-.8-.2-1.2l-1.4-5C20.1 6.8 19.1 6 18 6H4a2 2 0 0 0-2 2v10h3"></path>
-            <circle cx="7" cy="18" r="2"></circle>
-            <path d="M9 18h5"></path>
-            <circle cx="16" cy="18" r="2"></circle>
-          </svg>
-        </div>
-      </div>
-    `,
-    className: 'sbts-bus-marker',
-    iconSize: [42, 42],
-    iconAnchor: [21, 21],
-    popupAnchor: [0, -22]
-});
-
-interface MapControllerProps {
-  busLocation: { lat: number; lng: number } | null;
-  leafletPath: L.LatLngExpression[];
-}
-
-// Map camera controller
-// Pre-trip  : fitBounds to show the full route.
-// Navigation: auto-center ONCE on the first live location, then hands-off so
-//             the user can pan freely while the marker continues to move.
-const MapController: React.FC<MapControllerProps> = ({ busLocation, leafletPath }) => {
+/**
+ * Before the trip: show everything. During it: centre on the bus once, then follow
+ * it only when it nears the edge, and stop for good once the person drags the map.
+ */
+const Camera: React.FC<{ busLocation: LatLng | null; points: [number, number][] }> = ({ busLocation, points }) => {
     const map = useMap();
-    const centeredOnBus = useRef<boolean>(false);
+    const centered = useRef(false);
+    const handedOver = useRef(false);
+    const pointsKey = points.length ? `${points.length}:${points[0]}:${points[points.length - 1]}` : '';
+
     useEffect(() => {
-        if (busLocation?.lat && busLocation?.lng) {
-            if (!centeredOnBus.current) {
-                centeredOnBus.current = true;
-                map.setView([busLocation.lat, busLocation.lng], 17, { animate: true, duration: 0.5 });
-            }
-        } else if (!centeredOnBus.current && leafletPath.length > 1) {
-            map.fitBounds(L.latLngBounds(leafletPath), { padding: [50, 50] });
+        const release = () => { handedOver.current = true; };
+        map.on('dragstart', release);
+        return () => { map.off('dragstart', release); };
+    }, [map]);
+
+    useEffect(() => {
+        if (busLocation || centered.current || !points.length) return;
+        map.fitBounds(L.latLngBounds(points), { animate: false, padding: [56, 56], maxZoom: 16 });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [map, pointsKey, !busLocation]);
+
+    useEffect(() => {
+        if (!busLocation?.lat || !busLocation?.lng || handedOver.current) return;
+        const bus: [number, number] = [busLocation.lat, busLocation.lng];
+        if (!centered.current) {
+            centered.current = true;
+            map.setView(bus, 16);
+        } else if (!map.getBounds().pad(-0.2).contains(bus)) {
+            map.panTo(bus, { animate: true, duration: 0.6 });
         }
-    }, [busLocation, leafletPath, map]);
+    }, [busLocation, map]);
     return null;
 };
-
-const DEFAULT_CENTER: [number, number] = [24.7136, 46.6753];
 
 interface MapStudent {
   _id?: string;
@@ -85,97 +51,68 @@ interface MapStudent {
 }
 
 interface MapSchool {
-  name: string;
+  name?: string;
   location?: {
     coordinates: [number, number]; // [lng, lat]
   };
 }
 
 interface SharedBusMapProps {
-  routePath?: Array<{ lat: number; lng: number }>;
-  school?: MapSchool;
+  routePath?: LatLng[];
+  school?: MapSchool | null;
   students?: MapStudent[];
-  busLocation?: { lat: number; lng: number } | null;
+  busLocation?: LatLng | null;
+  busLabel?: string;
   routeLoading?: boolean;
   showRouteLine?: boolean;
+  /** How long the bus takes to reach each new position; match the update interval. */
+  glideMs?: number;
 }
 
-const SharedBusMap: React.FC<SharedBusMapProps> = ({ routePath = [], school, students = [], busLocation = null, routeLoading = false, showRouteLine = true }) => {
+const toLatLng = (place?: { location?: { coordinates: [number, number] } } | null): [number, number] | null => {
+    const c = place?.location?.coordinates;
+    return c && c[0] !== 0 ? [c[1], c[0]] : null;
+};
+
+const SharedBusMap: React.FC<SharedBusMapProps> = ({ routePath = [], school, students = [], busLocation = null, busLabel, routeLoading = false, showRouteLine = true, glideMs = 300 }) => {
     const { t } = useTranslation();
-    // Transform route from {lat,lng} to [lat,lng] for Leaflet
-    const leafletPath: [number, number][] = routePath.map(p => [p.lat, p.lng]);
+    const line: [number, number][] = routePath.map(p => [p.lat, p.lng]);
+    const schoolPos = toLatLng(school);
+    const homes = students.flatMap((s) => { const at = toLatLng(s); return at ? [{ ...s, at }] : []; });
+    const points = showRouteLine && line.length ? line : [...homes.map((h) => h.at), ...(schoolPos ? [schoolPos] : [])];
 
     return (
-        <div className="w-full h-full relative">
-            {/* Loading Overlay */}
+        <div className="absolute inset-0 z-0" style={{ '--glide': `${glideMs}ms` } as React.CSSProperties}>
             {routeLoading && (
-                <div className="absolute inset-0 z-[1000] bg-white/70 backdrop-blur-sm flex flex-col items-center justify-center rounded-2xl">
-                    <Loader2 size={40} className="text-primary-500 animate-spin mb-3" />
-                    <p className="font-bold text-gray-700">{t('fleetMap.calculating')}</p>
+                <div role="status" className="absolute inset-0 z-[1000] bg-white/80 flex flex-col items-center justify-center gap-3">
+                    <Loader2 size={28} className="text-primary-700 animate-spin" aria-hidden />
+                    <p className="text-sm text-slate-700">{t('fleetMap.calculating')}</p>
                 </div>
             )}
 
-            <MapContainer
-                center={DEFAULT_CENTER}
-                zoom={12}
-                className="w-full h-full z-0"
-            >
-                <TileLayer
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                    attribution="&copy; OpenStreetMap contributors"
-                />
+            <MapContainer center={schoolPos ?? RIYADH} zoom={13} dragging={PAGE_DRAGGING} className="w-full h-full">
+                <QuietTiles />
+                <Camera busLocation={busLocation} points={points} />
 
-                {/* Route line */}
-                {showRouteLine && leafletPath.length > 0 && (
-                    <>
-                        <Polyline positions={leafletPath} color="#0EA5E9" weight={5} opacity={0.6} />
-                        <Polyline positions={leafletPath} color="#0369A1" weight={2} opacity={0.9} dashArray="5, 10" />
-                    </>
+                {showRouteLine && line.length > 0 && (
+                    <Polyline positions={line} pathOptions={{ color: ROUTE_COLOR, weight: 5, opacity: 0.85 }} interactive={false} />
                 )}
 
-                <MapController busLocation={busLocation} leafletPath={leafletPath} />
+                {homes.map((s, i) => (
+                    <Marker key={s._id || i} position={s.at} icon={homes.length > 3 ? smallHomeIcon : homeIcon} alt={s.name}>
+                        <Tooltip direction="top" offset={[0, -18]}>{s.name}</Tooltip>
+                    </Marker>
+                ))}
 
-                {/* School Marker */}
-                {school?.location?.coordinates && (
-                    <Marker
-                        position={[school.location.coordinates[1], school.location.coordinates[0]]}
-                        icon={schoolIcon}
-                    >
-                        <Tooltip direction="top" offset={[0, -42]} opacity={1} permanent>
-                            <div className="font-bold text-gray-800 p-1 text-center">
-                                {school.name || t('fleetMap.school')}
-                            </div>
-                        </Tooltip>
+                {schoolPos && (
+                    <Marker position={schoolPos} icon={schoolIcon} alt={school?.name || t('fleetMap.school')}>
+                        <Tooltip direction="top" offset={[0, -20]} permanent>{school?.name || t('fleetMap.school')}</Tooltip>
                     </Marker>
                 )}
 
-                {/* Student Markers */}
-                {students.map((student, idx) => {
-                    const coords = student.location?.coordinates;
-                    if (!coords || coords[0] === 0) return null;
-                    return (
-                        <Marker
-                            key={student._id || idx}
-                            position={[coords[1], coords[0]]}
-                            icon={studentIcon}
-                        >
-                            <Tooltip direction="top" offset={[0, -34]}>
-                                <div className="font-bold">{student.name}</div>
-                                <div className="text-xs text-gray-500">{t('parent.homeLocation')}</div>
-                            </Tooltip>
-                        </Marker>
-                    );
-                })}
-
-                {/* Live Bus Marker */}
                 {busLocation?.lat && busLocation?.lng && (
-                    <Marker
-                        position={[busLocation.lat, busLocation.lng]}
-                        icon={busIcon}
-                    >
-                        <Tooltip direction="top" offset={[0, -18]} opacity={1} permanent>
-                            <div className="font-bold text-blue-700 p-1">{t('busTracking.title')}</div>
-                        </Tooltip>
+                    <Marker position={[busLocation.lat, busLocation.lng]} icon={liveBusIcon} zIndexOffset={1000} alt={busLabel || t('parent.bus')}>
+                        {busLabel && <Tooltip direction="top" offset={[0, -26]} permanent>{busLabel}</Tooltip>}
                     </Marker>
                 )}
             </MapContainer>
@@ -184,4 +121,3 @@ const SharedBusMap: React.FC<SharedBusMapProps> = ({ routePath = [], school, stu
 };
 
 export default SharedBusMap;
-

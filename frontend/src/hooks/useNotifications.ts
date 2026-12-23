@@ -30,7 +30,7 @@ interface UseNotificationsReturn {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-const getSocketUrl = (): string => {
+export const getSocketUrl = (): string => {
   const envUrl = import.meta.env.VITE_API_URL;
   if (envUrl) {
     return (envUrl as string).trim().replace(/\/+$/, '').replace(/\/api$/, '');
@@ -86,6 +86,12 @@ export const useNotifications = (
       ) {
         onRefreshRequiredRef.current();
       }
+    });
+
+    // The driver corrected a mistake: drop its notification and the wrong status
+    socket.on('attendance:undone', () => {
+      fetchNotifications();
+      onRefreshRequiredRef.current?.();
     });
 
     return () => { socket.disconnect(); };

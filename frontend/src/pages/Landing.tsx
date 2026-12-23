@@ -1,12 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { Bus, ChevronLeft, Loader2 } from 'lucide-react';
 import LanguageSwitcher from '../components/LanguageSwitcher';
-import LiveRouteScene from '../components/LiveRouteScene';
 import { DEMO_PASSWORD, DEMO_USERS_MAP } from '../components/DemoRoleSwitcher';
 import { useAuth, UserRole } from '../context/AuthContext';
 import api from '../services/apiService';
+
+const LiveRouteScene = lazy(() => import('../components/LiveRouteScene'));
 
 const ROLES: UserRole[] = ['parent', 'driver', 'schooladmin', 'superadmin'];
 
@@ -43,7 +44,7 @@ const Landing: React.FC = () => {
   };
 
   return (
-    <div className="font-ui min-h-dvh lg:h-dvh bg-white text-slate-900 flex flex-col lg:grid lg:grid-cols-[minmax(24rem,30rem)_1fr]">
+    <div className="min-h-dvh lg:h-dvh bg-white text-slate-900 flex flex-col lg:grid lg:grid-cols-[minmax(24rem,30rem)_1fr]">
       <div className="contents lg:flex lg:flex-col lg:overflow-y-auto lg:px-12 lg:py-8">
         <header className="flex items-center justify-between px-5 py-4 lg:p-0">
           <span className="flex items-center gap-2 text-lg font-semibold" dir="ltr">
@@ -51,7 +52,7 @@ const Landing: React.FC = () => {
             SBTS
           </span>
           <div className="flex items-center gap-4">
-            <Link to="/login" className="text-sm text-slate-600 hover:text-slate-900 py-2">{t('landing.signIn')}</Link>
+            <Link to="/login" className="text-sm text-slate-600 hover:text-slate-900 min-h-11 min-w-11 inline-flex items-center">{t('landing.signIn')}</Link>
             <LanguageSwitcher />
           </div>
         </header>
@@ -88,15 +89,15 @@ const Landing: React.FC = () => {
         </main>
 
         <footer className="order-last flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 lg:p-0 text-sm text-slate-500">
-          <a href="https://github.com/Abdullah-auluzaraui/SBTS" target="_blank" rel="noreferrer" className="py-1 text-slate-700 underline underline-offset-4 hover:text-primary-700">
+          <a href="https://github.com/Abdullah-auluzaraui/SBTS" target="_blank" rel="noreferrer" className="min-h-11 inline-flex items-center text-slate-700 underline underline-offset-4 hover:text-primary-700">
             {t('landing.source')}
           </a>
           <span dir="ltr">React, Node.js, MongoDB, Socket.IO</span>
         </footer>
       </div>
 
-      <section className="h-[26rem] lg:h-auto shrink-0 lg:shrink">
-        <LiveRouteScene />
+      <section className="h-[26rem] lg:h-auto shrink-0 lg:shrink bg-slate-100">
+        <Suspense><LiveRouteScene /></Suspense>
       </section>
     </div>
   );
